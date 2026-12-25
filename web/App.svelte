@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { payoutCents, type Entry, type Job } from '../shared/money.ts'
   import * as api from './api.ts'
   import { currentMonth, formatMoney, formatMonth, shiftMonth } from './format.ts'
@@ -13,7 +14,12 @@
   let dialog = $state<{ job: Job | null } | null>(null)
   let latestLoad = 0
 
-  const visible = $derived(jobs.filter((job) => !job.archived || job.entry || showArchived))
+  // Checked jobs are settled, so they go below the ones that still need attention.
+  const visible = $derived(
+    jobs
+      .filter((job) => !job.archived || job.entry || showArchived)
+      .sort((a, b) => Number(!!a.entry?.checked) - Number(!!b.entry?.checked)),
+  )
   const hiddenArchived = $derived(jobs.filter((job) => job.archived && !job.entry).length)
   const totals = $derived.by(() => {
     let expected = 0
@@ -46,12 +52,16 @@
     void load()
   }
 
-  function applyEntry(id: number, forMonth: string, entry: Entry) {
+  async function applyEntry(id: number, forMonth: string, entry: Entry) {
     if (forMonth !== loadedMonth) return
     const job = jobs.find((candidate) => candidate.id === id)
     if (!job) return
+    const focused = document.activeElement
     job.entry = entry
     job.hasHistory = true
+    // A changed check moves the card, and a moved element loses focus.
+    await tick()
+    if (focused instanceof HTMLElement && document.activeElement === document.body) focused.focus()
   }
 
   // A card can be gone by the time its save fails, so the message must appear here.
