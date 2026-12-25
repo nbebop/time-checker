@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { createApp } from '../server/app.ts'
 import { createJob, listJobs, openDb } from '../server/db.ts'
-import { amountCents, parseHundredths, sessionHours, type Job } from '../shared/money.ts'
+import { amountCents, deductionCents, parseHundredths, payoutCents, sessionHours, type Job } from '../shared/money.ts'
 
 const acme = { code: 'ACME', name: 'Acme', description: 'Support', rateCents: 3000, sessionLength: null }
 
@@ -38,7 +38,7 @@ test('rounds the amount once to the nearest cent', () => {
 test('months keep their own rate and are independent', async () => {
   const { send, jobs } = setup()
   assert.equal((await send('POST', '/api/jobs', acme)).status, 201)
-  await send('PUT', '/api/jobs/1/months/2026-11', { hours: 4250, rateCents: 3000 })
+  await send('PUT', '/api/jobs/1/months/2026-11', { hours: 4250, rateCents: 3000, deductions: [] })
   assert.equal((await send('PUT', '/api/jobs/1', { ...acme, rateCents: 4000 })).status, 204)
   const [november] = await jobs('2026-11')
   assert.deepEqual(november.entry, {
@@ -46,6 +46,7 @@ test('months keep their own rate and are independent', async () => {
     sessions: null,
     sessionLength: null,
     rateCents: 3000,
+    deductions: [],
     checked: false,
   })
   const [december] = await jobs('2026-12')
@@ -61,14 +62,14 @@ test('the check needs hours, survives an identical save and clears on any change
   const checked = async () => (await jobs('2026-12'))[0].entry?.checked
 
   assert.equal((await check()).status, 409)
-  await send('PUT', month, { hours: 100, rateCents: 3000 })
+  await send('PUT', month, { hours: 100, rateCents: 3000, deductions: [] })
   assert.equal((await check()).status, 200)
-  await send('PUT', month, { hours: 100, rateCents: 3000 })
+  await send('PUT', month, { hours: 100, rateCents: 3000, deductions: [] })
   assert.equal(await checked(), true)
-  await send('PUT', month, { hours: 200, rateCents: 3000 })
+  await send('PUT', month, { hours: 200, rateCents: 3000, deductions: [] })
   assert.equal(await checked(), false)
   await check()
-  await send('PUT', month, { hours: 200, rateCents: 3100 })
+  await send('PUT', month, { hours: 200, rateCents: 3100, deductions: [] })
   assert.equal(await checked(), false)
   await check()
   await send('PUT', `${month}/check`, { checked: false })
@@ -81,8 +82,8 @@ test('sessions set the hours, and each month keeps its session length', async ()
   await send('POST', '/api/jobs', { ...acme, sessionLength: 150 })
   const month = '/api/jobs/1/months/2026-12'
   const entry = async () => (await jobs('2026-12'))[0].entry
-  await send('PUT', month, { sessions: 400, sessionLength: 150, rateCents: 3000 })
-  const saved = { hours: 600, sessions: 400, sessionLength: 150, rateCents: 3000 }
+  await send('PUT', month, { sessions: 400, sessionLength: 150, rateCents: 3000, deductions: [] })
+  const saved = { hours: 600, sessions: 400, sessionLength: 150, rateCents: 3000, deductions: [] }
   assert.deepEqual(await entry(), { ...saved, checked: false })
 
   await send('PUT', '/api/jobs/1', { ...acme, sessionLength: 200 })
@@ -91,17 +92,58 @@ test('sessions set the hours, and each month keeps its session length', async ()
 
   // The amount is the same when the calculated hours are typed instead, so the check stays.
   await send('PUT', `${month}/check`, { checked: true })
-  await send('PUT', month, { hours: 600, rateCents: 3000 })
+  await send('PUT', month, { hours: 600, rateCents: 3000, deductions: [] })
   assert.deepEqual(await entry(), { ...saved, sessions: null, sessionLength: null, checked: true })
-  await send('PUT', month, { sessions: 400, sessionLength: 200, rateCents: 3000 })
+  await send('PUT', month, { sessions: 400, sessionLength: 200, rateCents: 3000, deductions: [] })
   assert.deepEqual(await entry(), { ...saved, hours: 800, sessionLength: 200, checked: false })
+})
+
+const rent = { name: 'Rent', priceCents: 10000, hourly: false, vat: 2100 }
+
+test('deductions are fixed or hourly, include VAT and reduce the payout', () => {
+  const desk = { name: 'Desk', priceCents: 250, hourly: true, vat: 0 }
+  assert.equal(deductionCents(rent, 4000), 12100)
+  assert.equal(deductionCents(desk, 4000), 10000)
+  assert.equal(deductionCents({ ...desk, priceCents: 1005, vat: 2100 }, 33), 402) // 3.32 + 0.70
+  assert.equal(payoutCents({ hours: 4000, rateCents: 3000, deductions: [rent, desk] }), 97900)
+  assert.equal(payoutCents({ hours: 0, rateCents: 3000, deductions: [rent, desk] }), -12100)
+})
+
+test('deductions are saved per month, and changing them clears the check', async () => {
+  const { send, jobs } = setup()
+  await send('POST', '/api/jobs', acme)
+  const month = '/api/jobs/1/months/2026-12'
+  const entry = async () => (await jobs('2026-12'))[0].entry
+  const save = (deductions: unknown) => send('PUT', month, { hours: 100, rateCents: 3000, deductions })
+  assert.deepEqual((await (await save([rent])).json()).deductions, [rent])
+  await send('PUT', `${month}/check`, { checked: true })
+  await save([rent])
+  assert.equal((await entry())?.checked, true)
+  await save([{ ...rent, vat: 900 }])
+  assert.equal((await entry())?.checked, false)
+
+  // An outdated page does not send deductions, and must not erase them.
+  assert.equal((await send('PUT', month, { hours: 100, rateCents: 3000 })).status, 400)
+  assert.deepEqual((await entry())?.deductions, [{ ...rent, vat: 900 }])
+  const invalid = [
+    null,
+    [null],
+    [{ ...rent, name: ' ' }],
+    [{ ...rent, priceCents: -1 }],
+    [{ ...rent, hourly: 1 }],
+    [{ ...rent, vat: 10001 }],
+    Array(21).fill(rent),
+  ]
+  for (const bad of invalid) assert.equal((await save(bad)).status, 400, JSON.stringify(bad))
+  await save([])
+  assert.deepEqual((await entry())?.deductions, [])
 })
 
 test('jobs with history are archived, not deleted', async () => {
   const { send, jobs } = setup()
   await send('POST', '/api/jobs', acme)
   await send('POST', '/api/jobs', { ...acme, code: 'TEMP', name: 'Temp' })
-  await send('PUT', '/api/jobs/1/months/2026-11', { hours: 100, rateCents: 3000 })
+  await send('PUT', '/api/jobs/1/months/2026-11', { hours: 100, rateCents: 3000, deductions: [] })
   assert.equal((await send('DELETE', '/api/jobs/1')).status, 409)
   assert.equal((await send('DELETE', '/api/jobs/2')).status, 204)
   assert.equal((await send('DELETE', '/api/jobs/2')).status, 404)
@@ -110,9 +152,9 @@ test('jobs with history are archived, not deleted', async () => {
   const [job] = await jobs('2026-11')
   assert.equal(job.archived, true)
   assert.equal(job.hasHistory, true)
-  const add = () => send('PUT', '/api/jobs/1/months/2026-12', { hours: 100, rateCents: 3000 })
+  const add = () => send('PUT', '/api/jobs/1/months/2026-12', { hours: 100, rateCents: 3000, deductions: [] })
   assert.equal((await add()).status, 409)
-  assert.equal((await send('PUT', '/api/jobs/1/months/2026-11', { hours: 200, rateCents: 3000 })).status, 200)
+  assert.equal((await send('PUT', '/api/jobs/1/months/2026-11', { hours: 200, rateCents: 3000, deductions: [] })).status, 200)
   await send('PUT', '/api/jobs/1/archived', { archived: false })
   assert.equal((await add()).status, 200)
 })
@@ -136,21 +178,21 @@ test('rejects invalid input', async () => {
     ['POST', '/api/jobs', { ...acme, rateCents: 10.5 }],
     ['POST', '/api/jobs', [acme]],
     ['PUT', '/api/jobs/x', acme],
-    ['PUT', '/api/jobs/1/months/2026-13', { hours: 1, rateCents: 1 }],
-    ['PUT', '/api/jobs/1/months/2026-12', { hours: 74401, rateCents: 1 }],
-    ['PUT', '/api/jobs/1/months/2026-12', { hours: '1', rateCents: 1 }],
+    ['PUT', '/api/jobs/1/months/2026-13', { hours: 1, rateCents: 1, deductions: [] }],
+    ['PUT', '/api/jobs/1/months/2026-12', { hours: 74401, rateCents: 1, deductions: [] }],
+    ['PUT', '/api/jobs/1/months/2026-12', { hours: '1', rateCents: 1, deductions: [] }],
     ['PUT', '/api/jobs/1/archived', { archived: 1 }],
     ['POST', '/api/jobs', { ...acme, sessionLength: 0 }],
     ['POST', '/api/jobs', { ...acme, sessionLength: undefined }],
-    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, rateCents: 1 }],
-    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, sessionLength: 0, rateCents: 1 }],
-    ['PUT', '/api/jobs/1/months/2026-12', { hours: 100, sessions: 100, sessionLength: 100, rateCents: 1 }],
-    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 74500, sessionLength: 100, rateCents: 1 }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, rateCents: 1, deductions: [] }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, sessionLength: 0, rateCents: 1, deductions: [] }],
+    ['PUT', '/api/jobs/1/months/2026-12', { hours: 100, sessions: 100, sessionLength: 100, rateCents: 1, deductions: [] }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 74500, sessionLength: 100, rateCents: 1, deductions: [] }],
   ]
   for (const [method, path, body] of cases) {
     assert.equal((await send(method, path, body)).status, 400, `${method} ${path} ${JSON.stringify(body)}`)
   }
-  assert.equal((await send('PUT', '/api/jobs/9/months/2026-12', { hours: 1, rateCents: 1 })).status, 404)
+  assert.equal((await send('PUT', '/api/jobs/9/months/2026-12', { hours: 1, rateCents: 1, deductions: [] })).status, 404)
 })
 
 test('rejects foreign hosts and non-JSON writes', async () => {
@@ -205,7 +247,41 @@ test('a version 1 file is upgraded with its data', () => {
     const db = openDb(path)
     const [job] = listJobs(db, '2026-12')
     assert.equal(job.sessionLength, null)
-    assert.deepEqual(job.entry, { hours: 4250, sessions: null, sessionLength: null, rateCents: 3000, checked: true })
+    assert.deepEqual(job.entry, {
+      hours: 4250,
+      sessions: null,
+      sessionLength: null,
+      rateCents: 3000,
+      deductions: [],
+      checked: true,
+    })
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a version 2 file is upgraded with its data', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
+  try {
+    const path = join(dir, 'test.db')
+    const old = openDb(path)
+    createJob(old, acme)
+    old.exec(`
+      ALTER TABLE months DROP COLUMN deductions;
+      INSERT INTO months VALUES (1, '2026-12', 600, 3000, '2026-12-24T00:00:00.000Z', 400, 150);
+      PRAGMA user_version = 2;
+    `)
+    old.close()
+    const db = openDb(path)
+    assert.deepEqual(listJobs(db, '2026-12')[0].entry, {
+      hours: 600,
+      sessions: 400,
+      sessionLength: 150,
+      rateCents: 3000,
+      deductions: [],
+      checked: true,
+    })
     db.close()
   } finally {
     rmSync(dir, { recursive: true })

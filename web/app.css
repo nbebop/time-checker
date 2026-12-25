@@ -20,7 +20,7 @@
 body { margin: 0; }
 #app { max-width: 58rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 h1, h2, p, dl, dd { margin: 0; }
-input, textarea, button { font: inherit; color: inherit; }
+input, select, textarea, button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 button { cursor: pointer; border: 0; border-radius: 4px; padding: 0.55rem 1rem; background: none; }
@@ -67,7 +67,7 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
 
 .sum { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
 .sum label span, dialog label span { display: block; font-size: 0.875rem; margin-bottom: 0.2rem; }
-.sum input, dialog input, dialog textarea {
+.sum input, .sum select, dialog input, dialog textarea {
   background: var(--field);
   border: 1px solid var(--line, var(--ink-soft));
   border-radius: 2px;
@@ -83,6 +83,19 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
   padding-bottom: 0.4rem;
   font-variant-numeric: tabular-nums;
 }
+
+.deductions-toggle { padding-bottom: 0.65rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.deductions { flex: 1 0 100%; border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.deductions:not([hidden]) { display: grid; gap: 0.75rem; justify-items: start; }
+.deduction { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.6rem; width: 100%; }
+.deduction .name { flex: 1 1 8rem; }
+.deduction input, .deduction select { width: 6.5rem; height: 2.5rem; font-size: 1rem; }
+.deduction select { padding-inline: 0.3rem; }
+.deduction .name input { width: 100%; text-align: left; }
+.deduction .vat input { width: 4rem; }
+.deduction output { min-width: 5.5rem; padding-bottom: 0.5rem; font-size: 1rem; text-align: right; }
+.deduction button { padding-block: 0.55rem; font-size: 0.875rem; }
+.deductions > button { margin-left: -0.5rem; }
 .slip .error { margin-top: 0.6rem; }
 
 .stub {
@@ -153,6 +166,9 @@ dialog textarea { resize: vertical; }
   .sum input { width: 100%; }
   .sum output { flex: 1 1 100%; padding: 0; }
   .sum .sign:last-of-type { display: none; }
+  .deduction .name { flex-basis: 100%; }
+  .deduction input, .deduction select, .deduction .vat input { width: 100%; }
+  .deduction output { flex: 1; text-align: left; padding-bottom: 0.5rem; }
   .stub {
     grid-template-columns: auto 1fr;
     justify-items: start;
