@@ -138,7 +138,15 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
 .empty { padding: 2rem 0; }
 .empty h2 { font-size: 1.5rem; font-weight: 600; }
 .empty p { max-width: 50ch; margin: 0.4rem 0 1.25rem; color: var(--ink-soft); }
-.add-job { justify-self: end; }
+/* The top half of an empty slip, left open below. */
+.add-job {
+  min-height: 5.5rem;
+  border: 2px dashed #fff;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  font-weight: 600;
+}
+.add-job:hover { background: color-mix(in srgb, #fff 25%, transparent); }
 .archived-toggle { display: flex; align-items: center; gap: 0.5rem; justify-self: start; padding: 0.5rem 0; }
 .archived-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--ink); }
 
