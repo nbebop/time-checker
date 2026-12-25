@@ -1,0 +1,147 @@
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { Entry, Job, JobInput } from '../shared/money.ts'
+
+export const DB_PATH = join(import.meta.dirname, '..', 'data', 'time-checker.db')
+
+const SCHEMA_VERSION = 1
+
+/** A request that is well formed but not possible in the current state. */
+export class ConflictError extends Error {}
+export class NotFoundError extends Error {}
+
+export function openDb(path: string): DatabaseSync {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  if (version > SCHEMA_VERSION) {
+    db.close()
+    throw new Error(`${path} was created by a newer version of Time Checker.`)
+  }
+  if (version < 1) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE jobs (
+        id INTEGER PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+      ) STRICT;
+      CREATE TABLE months (
+        job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE RESTRICT,
+        month TEXT NOT NULL,
+        hours_hundredths INTEGER NOT NULL CHECK (hours_hundredths >= 0),
+        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
+        checked_at TEXT,
+        PRIMARY KEY (job_id, month)
+      ) STRICT;
+      PRAGMA user_version = 1;
+      COMMIT;
+    `)
+  }
+  return db
+}
+
+export function listJobs(db: DatabaseSync, month: string): Job[] {
+  const rows = db
+    .prepare(
+      `SELECT j.id, j.code, j.name, j.description, j.rate_cents, j.archived,
+              m.hours_hundredths, m.rate_cents AS month_rate, m.checked_at,
+              EXISTS (SELECT 1 FROM months h WHERE h.job_id = j.id) AS has_history
+       FROM jobs j LEFT JOIN months m ON m.job_id = j.id AND m.month = ?
+       ORDER BY j.name COLLATE NOCASE, j.id`,
+    )
+    .all(month) as Record<string, any>[]
+  return rows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    description: row.description,
+    rateCents: row.rate_cents,
+    archived: row.archived === 1,
+    hasHistory: row.has_history === 1,
+    entry:
+      row.hours_hundredths === null
+        ? null
+        : { hours: row.hours_hundredths, rateCents: row.month_rate, checked: row.checked_at !== null },
+  }))
+}
+
+function explainDuplicate(error: unknown, code: string): never {
+  if (error instanceof Error && error.message.includes('UNIQUE constraint failed: jobs.code')) {
+    throw new ConflictError(`The ID ${code} is already used by another job.`)
+  }
+  throw error
+}
+
+export function createJob(db: DatabaseSync, job: JobInput): number {
+  try {
+    const result = db
+      .prepare('INSERT INTO jobs (code, name, description, rate_cents) VALUES (?, ?, ?, ?)')
+      .run(job.code, job.name, job.description, job.rateCents)
+    return Number(result.lastInsertRowid)
+  } catch (error) {
+    explainDuplicate(error, job.code)
+  }
+}
+
+export function updateJob(db: DatabaseSync, id: number, job: JobInput): void {
+  try {
+    const result = db
+      .prepare('UPDATE jobs SET code = ?, name = ?, description = ?, rate_cents = ? WHERE id = ?')
+      .run(job.code, job.name, job.description, job.rateCents, id)
+    if (!result.changes) throw new NotFoundError('This job no longer exists.')
+  } catch (error) {
+    explainDuplicate(error, job.code)
+  }
+}
+
+export function setArchived(db: DatabaseSync, id: number, archived: boolean): void {
+  const result = db.prepare('UPDATE jobs SET archived = ? WHERE id = ?').run(archived ? 1 : 0, id)
+  if (!result.changes) throw new NotFoundError('This job no longer exists.')
+}
+
+export function deleteJob(db: DatabaseSync, id: number): void {
+  if (db.prepare('SELECT 1 FROM months WHERE job_id = ? LIMIT 1').get(id)) {
+    throw new ConflictError('This job has saved months. Archive it instead.')
+  }
+  const result = db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+  if (!result.changes) throw new NotFoundError('This job no longer exists.')
+}
+
+function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
+  const row = db
+    .prepare('SELECT hours_hundredths, rate_cents, checked_at FROM months WHERE job_id = ? AND month = ?')
+    .get(id, month) as Record<string, any> | undefined
+  return row ? { hours: row.hours_hundredths, rateCents: row.rate_cents, checked: row.checked_at !== null } : null
+}
+
+export function saveMonth(db: DatabaseSync, id: number, month: string, hours: number, rateCents: number): Entry {
+  const job = db.prepare('SELECT archived FROM jobs WHERE id = ?').get(id) as { archived: number } | undefined
+  if (!job) throw new NotFoundError('This job no longer exists.')
+  if (job.archived && !getEntry(db, id, month)) {
+    throw new ConflictError('This job is archived. Restore it to add hours.')
+  }
+  // The check confirms one specific amount, so it only survives an identical save.
+  db.prepare(
+    `INSERT INTO months (job_id, month, hours_hundredths, rate_cents) VALUES (?, ?, ?, ?)
+     ON CONFLICT (job_id, month) DO UPDATE SET
+       checked_at = CASE
+         WHEN hours_hundredths = excluded.hours_hundredths AND rate_cents = excluded.rate_cents
+         THEN checked_at END,
+       hours_hundredths = excluded.hours_hundredths,
+       rate_cents = excluded.rate_cents`,
+  ).run(id, month, hours, rateCents)
+  return getEntry(db, id, month)!
+}
+
+export function setChecked(db: DatabaseSync, id: number, month: string, checked: boolean): Entry {
+  const result = db
+    .prepare('UPDATE months SET checked_at = ? WHERE job_id = ? AND month = ?')
+    .run(checked ? new Date().toISOString() : null, id, month)
+  if (!result.changes) throw new ConflictError('Save the hours before checking the payment.')
+  return getEntry(db, id, month)!
+}

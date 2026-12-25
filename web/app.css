@@ -1,0 +1,170 @@
+/* Each job is a bank transfer slip: a tinted form with white entry boxes and a
+   tear-off stub. The tint is the status: coral while open, green once checked. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#e9edf3, #171c27);
+  --field: light-dark(#ffffff, #10141d);
+  --ink: light-dark(#1b2747, #e6eaf4);
+  --ink-soft: light-dark(#4c5775, #aab3ca);
+  --open: light-dark(#f8cfc3, #57322b);
+  --open-line: light-dark(#b8523a, #e08d77);
+  --settled: light-dark(#c4e5d2, #1f4636);
+  --settled-line: light-dark(#1d6b4a, #72c79f);
+  --error: light-dark(#94200f, #ffb3a3);
+  font: 400 1rem/1.45 Bahnschrift, 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+#app { max-width: 58rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1, h2, p, dl, dd { margin: 0; }
+input, textarea, button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+button { cursor: pointer; border: 0; border-radius: 4px; padding: 0.55rem 1rem; background: none; }
+button:disabled { cursor: default; opacity: 0.55; }
+.primary { background: var(--ink); color: var(--page); font-weight: 600; }
+.quiet { padding: 0.35rem 0.5rem; text-decoration: underline; text-underline-offset: 0.2em; }
+.danger, .error { color: var(--error); }
+.hint { color: var(--ink-soft); font-size: 0.875rem; }
+
+.bar, .month { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.bar { justify-content: space-between; }
+.month { margin-left: -0.75rem; }
+h1 { font-size: 2rem; font-weight: 600; line-height: 1.15; }
+.arrow { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; }
+.arrow:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.arrow svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; }
+
+.totals { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin-top: 1rem; }
+.totals dt { color: var(--ink-soft); font-size: 0.875rem; }
+.totals dd { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.totals .open dd { color: var(--open-line); }
+.totals .settled dd { color: var(--settled-line); }
+
+main { display: grid; gap: 1rem; margin-top: 1.75rem; }
+
+.slip {
+  --tint: var(--open);
+  --line: var(--open-line);
+  display: grid;
+  grid-template-columns: 1fr 12.5rem;
+  background: var(--tint);
+  border-radius: 4px;
+  transition: background-color 0.25s;
+}
+.slip.checked { --tint: var(--settled); --line: var(--settled-line); }
+.slip.locked { --tint: color-mix(in srgb, var(--ink) 9%, var(--page)); --line: var(--ink-soft); }
+.body { padding: 1.1rem 1.25rem 1.25rem; min-width: 0; }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.75rem; }
+.who h2 { font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.code { color: var(--ink-soft); }
+.tag { font-size: 0.875rem; border: 1px solid; border-radius: 3px; padding: 0 0.4rem; }
+.edit { margin-left: auto; font-size: 0.875rem; }
+.description { max-width: 65ch; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink-soft); }
+
+.sum { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+.sum label span, dialog label span { display: block; font-size: 0.875rem; margin-bottom: 0.2rem; }
+.sum input, dialog input, dialog textarea {
+  background: var(--field);
+  border: 1px solid var(--line, var(--ink-soft));
+  border-radius: 2px;
+  padding: 0.5rem 0.6rem;
+}
+.sum input { width: 6.5rem; font-size: 1.25rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sign { font-size: 1.25rem; padding-bottom: 0.55rem; }
+.sum output {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding-bottom: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.slip .error { margin-top: 0.6rem; }
+
+.stub {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 0.3rem;
+  padding: 1rem;
+  border-left: 2px dashed var(--page);
+  cursor: pointer;
+}
+.stub:has(:disabled) { cursor: default; }
+.stub input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  background: var(--field);
+  border: 2px solid var(--line);
+  border-radius: 2px;
+  cursor: inherit;
+}
+.stub input:disabled:not(:checked) { background: none; border-style: dotted; }
+.stub input:checked { background: var(--line); }
+.stub input:checked::after {
+  content: '';
+  width: 0.75rem;
+  height: 1.4rem;
+  margin-top: -0.35rem;
+  border: solid var(--field);
+  border-width: 0 0.28rem 0.28rem 0;
+  transform: rotate(45deg);
+}
+.stub-title { font-weight: 600; }
+
+.notice { border-left: 4px solid var(--error); padding: 0.5rem 0.9rem; background: var(--field); }
+.empty { padding: 2rem 0; }
+.empty h2 { font-size: 1.5rem; font-weight: 600; }
+.empty p { max-width: 50ch; margin: 0.4rem 0 1.25rem; color: var(--ink-soft); }
+.archived-toggle { display: flex; align-items: center; gap: 0.5rem; justify-self: start; padding: 0.5rem 0; }
+.archived-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--ink); }
+
+dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--page);
+  color: inherit;
+}
+dialog::backdrop { background: rgb(12 18 36 / 0.55); }
+dialog form { display: grid; gap: 1rem; }
+dialog h2 { font-size: 1.5rem; font-weight: 600; }
+dialog input, dialog textarea { width: 100%; }
+dialog textarea { resize: vertical; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.spacer { flex: 1; }
+
+@media (max-width: 42rem) {
+  #app { padding: 1.25rem 0.9rem 3rem; }
+  h1 { font-size: 1.5rem; }
+  .slip { grid-template-columns: 1fr; }
+  .sum label { flex: 1 1 5rem; }
+  .sum input { width: 100%; }
+  .sum output { flex: 1 1 100%; padding: 0; }
+  .sum .sign:last-of-type { display: none; }
+  .stub {
+    grid-template-columns: auto 1fr;
+    justify-items: start;
+    text-align: left;
+    column-gap: 0.9rem;
+    row-gap: 0;
+    border-left: 0;
+    border-top: 2px dashed var(--page);
+    padding: 0.9rem 1.25rem;
+  }
+  .stub input { grid-row: span 2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slip { transition: none; }
+}

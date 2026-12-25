@@ -1,0 +1,123 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { Hono, type Context } from 'hono'
+import { MAX_HOURS, MAX_RATE, type JobInput } from '../shared/money.ts'
+import * as store from './db.ts'
+
+class InputError extends Error {}
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1'])
+
+async function readBody(c: Context): Promise<Record<string, unknown>> {
+  const body: unknown = await c.req.json().catch(() => null)
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new InputError('Expected a JSON object.')
+  }
+  return body as Record<string, unknown>
+}
+
+function integer(value: unknown, max: number, label: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) {
+    throw new InputError(`${label} must be between 0 and ${max / 100}, with at most two decimals.`)
+  }
+  return value
+}
+
+function text(value: unknown, min: number, max: number, label: string): string {
+  const trimmed = typeof value === 'string' ? value.trim() : null
+  if (trimmed === null || trimmed.length < min || trimmed.length > max) {
+    throw new InputError(`${label} must have ${min ? `${min} to` : 'at most'} ${max} characters.`)
+  }
+  return trimmed
+}
+
+function boolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') throw new InputError(`${label} must be true or false.`)
+  return value
+}
+
+function jobInput(body: Record<string, unknown>): JobInput {
+  const code = text(body.code, 1, 20, 'ID')
+  if (!/^[A-Za-z0-9_-]+$/.test(code)) {
+    throw new InputError('ID can only use letters, digits, hyphens and underscores.')
+  }
+  return {
+    code,
+    name: text(body.name, 1, 100, 'Name'),
+    description: text(body.description, 0, 1000, 'Description'),
+    rateCents: integer(body.rateCents, MAX_RATE, 'Hourly rate'),
+  }
+}
+
+function idParam(c: Context): number {
+  const id = Number(c.req.param('id'))
+  if (!Number.isSafeInteger(id) || id < 1) throw new InputError('Invalid job.')
+  return id
+}
+
+function monthParam(c: Context): string {
+  const month = c.req.param('month') ?? ''
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new InputError('Invalid month.')
+  return month
+}
+
+export function createApp(db: DatabaseSync): Hono {
+  const app = new Hono()
+
+  // There is no login. These checks stop other websites open in the same browser
+  // from reaching the app through DNS rebinding or cross-site form posts.
+  app.use(async (c, next) => {
+    const hostname = (c.req.header('host') ?? '').replace(/:\d+$/, '')
+    if (!LOCAL_HOSTS.has(hostname)) return c.json({ error: 'Unknown host.' }, 403)
+    if (c.req.method === 'POST' || c.req.method === 'PUT') {
+      const type = (c.req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
+      if (type !== 'application/json') return c.json({ error: 'Expected JSON.' }, 415)
+    }
+    await next()
+  })
+
+  app.onError((error, c) => {
+    if (error instanceof InputError) return c.json({ error: error.message }, 400)
+    if (error instanceof store.NotFoundError) return c.json({ error: error.message }, 404)
+    if (error instanceof store.ConflictError) return c.json({ error: error.message }, 409)
+    console.error(error)
+    return c.json({ error: 'The server could not complete this. See its console for details.' }, 500)
+  })
+
+  app.get('/api/months/:month', (c) => c.json(store.listJobs(db, monthParam(c))))
+
+  app.post('/api/jobs', async (c) => {
+    return c.json({ id: store.createJob(db, jobInput(await readBody(c))) }, 201)
+  })
+
+  app.put('/api/jobs/:id', async (c) => {
+    store.updateJob(db, idParam(c), jobInput(await readBody(c)))
+    return c.body(null, 204)
+  })
+
+  app.delete('/api/jobs/:id', (c) => {
+    store.deleteJob(db, idParam(c))
+    return c.body(null, 204)
+  })
+
+  app.put('/api/jobs/:id/archived', async (c) => {
+    const body = await readBody(c)
+    store.setArchived(db, idParam(c), boolean(body.archived, 'Archived'))
+    return c.body(null, 204)
+  })
+
+  app.put('/api/jobs/:id/months/:month', async (c) => {
+    const body = await readBody(c)
+    const hours = integer(body.hours, MAX_HOURS, 'Hours')
+    const rate = integer(body.rateCents, MAX_RATE, 'Hourly rate')
+    return c.json(store.saveMonth(db, idParam(c), monthParam(c), hours, rate))
+  })
+
+  app.put('/api/jobs/:id/months/:month/check', async (c) => {
+    const body = await readBody(c)
+    return c.json(store.setChecked(db, idParam(c), monthParam(c), boolean(body.checked, 'Checked')))
+  })
+
+  app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
+
+  return app
+}
