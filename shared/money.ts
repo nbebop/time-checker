@@ -22,6 +22,7 @@ export type Entry = {
   deductions: Deduction[]
   checked: boolean
 }
+export type SavedMonth = { month: string; entry: Entry }
 export type MonthInput = { rateCents: number; deductions: Deduction[] } & (
   | { hours: number }
   | { sessions: number; sessionLength: number }

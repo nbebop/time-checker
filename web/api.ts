@@ -1,4 +1,4 @@
-import type { Entry, Job, JobInput, MonthInput } from '../shared/money.ts'
+import type { Entry, Job, JobInput, MonthInput, SavedMonth } from '../shared/money.ts'
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response
@@ -26,5 +26,9 @@ export const setArchived = (id: number, archived: boolean) =>
   request<void>('PUT', `/jobs/${id}/archived`, { archived })
 export const saveMonth = (id: number, month: string, input: MonthInput) =>
   request<Entry>('PUT', `/jobs/${id}/months/${month}`, input)
+export const listPreviousMonths = (id: number, month: string) =>
+  request<SavedMonth[]>('GET', `/jobs/${id}/months/${month}/previous`)
+export const applyDeductions = (id: number, month: string, months: string[]) =>
+  request<void>('PUT', `/jobs/${id}/months/${month}/previous/deductions`, { months })
 export const setChecked = (id: number, month: string, checked: boolean) =>
   request<Entry>('PUT', `/jobs/${id}/months/${month}/check`, { checked })

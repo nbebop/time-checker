@@ -100,10 +100,16 @@ function idParam(c: Context): number {
   return id
 }
 
-function monthParam(c: Context): string {
-  const month = c.req.param('month') ?? ''
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new InputError('Invalid month.')
-  return month
+function month(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new InputError('Invalid month.')
+  return value
+}
+
+const monthParam = (c: Context) => month(c.req.param('month'))
+
+function monthList(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length) throw new InputError('Select at least one month.')
+  return value.map(month)
 }
 
 export function createApp(db: DatabaseSync): Hono {
@@ -159,6 +165,16 @@ export function createApp(db: DatabaseSync): Hono {
   app.put('/api/jobs/:id/months/:month/check', async (c) => {
     const body = await readBody(c)
     return c.json(store.setChecked(db, idParam(c), monthParam(c), boolean(body.checked, 'Checked')))
+  })
+
+  app.get('/api/jobs/:id/months/:month/previous', (c) => {
+    return c.json(store.listPreviousMonths(db, idParam(c), monthParam(c)))
+  })
+
+  app.put('/api/jobs/:id/months/:month/previous/deductions', async (c) => {
+    const body = await readBody(c)
+    store.copyDeductions(db, idParam(c), monthParam(c), monthList(body.months))
+    return c.body(null, 204)
   })
 
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
