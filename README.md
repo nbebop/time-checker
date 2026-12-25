@@ -20,7 +20,7 @@ Open http://localhost:3000. The app is only reachable from this computer and has
 - Give a job "Hours per session" to enter sessions on its card. The hours then follow from the sessions. Clear the sessions to type hours instead.
 - Each month also stores its own session length.
 - Click "Deductions?" on a card to subtract costs such as rent. Each is a fixed price or a price per hour worked that month, plus VAT. The totals show the amount after deductions.
-- Deductions belong to one month and are not copied to the next.
+- Deductions belong to one month and are not copied to the next. "Apply to previous months…" copies them to the earlier months you select, replacing the deductions those months had.
 - Changing the hours, rate or deductions of a month clears its bank check.
 - Jobs with saved months can be archived, but not deleted.
 - All amounts are in euros.

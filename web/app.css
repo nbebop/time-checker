@@ -96,6 +96,7 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
 .deduction output { min-width: 5.5rem; padding-bottom: 0.5rem; font-size: 1rem; text-align: right; }
 .deduction button { padding-block: 0.55rem; font-size: 0.875rem; }
 .deductions > button { margin-left: -0.5rem; }
+.deductions > .hint:empty { position: absolute; }
 .slip .error { margin-top: 0.6rem; }
 
 .stub {
@@ -162,6 +163,12 @@ dialog form { display: grid; gap: 1rem; }
 dialog h2 { font-size: 1.5rem; font-weight: 600; }
 dialog input, dialog textarea { width: 100%; }
 dialog textarea { resize: vertical; }
+.months { display: grid; gap: 0.25rem; max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.months label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 0.75rem; padding: 0.5rem 0.25rem; }
+.months label span { margin: 0; font-size: 1rem; }
+.months label .hint { grid-column: 2 / -1; font-size: 0.875rem; }
+.months input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
+.months .amount { font-variant-numeric: tabular-nums; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .spacer { flex: 1; }

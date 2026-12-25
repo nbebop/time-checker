@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Entry, Job, JobInput } from '../shared/money.ts'
+import type { Entry, Job, JobInput, SavedMonth } from '../shared/money.ts'
 
 export const DB_PATH = join(import.meta.dirname, '..', 'data', 'time-checker.db')
 
@@ -140,14 +140,9 @@ export function deleteJob(db: DatabaseSync, id: number): void {
   if (!result.changes) throw new NotFoundError('This job no longer exists.')
 }
 
-function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
-  const row = db
-    .prepare(
-      `SELECT hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions, checked_at
-       FROM months WHERE job_id = ? AND month = ?`,
-    )
-    .get(id, month) as Record<string, any> | undefined
-  if (!row) return null
+const ENTRY_COLUMNS = 'hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions, checked_at'
+
+function toEntry(row: Record<string, any>): Entry {
   return {
     hours: row.hours_hundredths,
     sessions: row.sessions_hundredths,
@@ -156,6 +151,36 @@ function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
     deductions: JSON.parse(row.deductions),
     checked: row.checked_at !== null,
   }
+}
+
+function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
+  const row = db.prepare(`SELECT ${ENTRY_COLUMNS} FROM months WHERE job_id = ? AND month = ?`).get(id, month)
+  return row ? toEntry(row) : null
+}
+
+/** The saved months of a job before the given one, newest first. */
+export function listPreviousMonths(db: DatabaseSync, id: number, month: string): SavedMonth[] {
+  const rows = db
+    .prepare(`SELECT month, ${ENTRY_COLUMNS} FROM months WHERE job_id = ? AND month < ? ORDER BY month DESC`)
+    .all(id, month) as Record<string, any>[]
+  return rows.map((row) => ({ month: row.month, entry: toEntry(row) }))
+}
+
+/** Replaces the deductions of earlier saved months with those of the given month. All months change, or none. */
+export function copyDeductions(db: DatabaseSync, id: number, month: string, targets: string[]): void {
+  const source = getEntry(db, id, month)
+  if (!source) throw new ConflictError('Save the hours before applying the deductions.')
+  const previous = new Set(listPreviousMonths(db, id, month).map((saved) => saved.month))
+  if (!targets.every((target) => previous.has(target))) {
+    throw new ConflictError('Deductions can only be applied to earlier months with saved hours.')
+  }
+  // As in saveMonth, a check only survives when the amount it confirms stays the same.
+  db.prepare(
+    `UPDATE months SET
+       checked_at = CASE WHEN deductions = :deductions THEN checked_at END,
+       deductions = :deductions
+     WHERE job_id = :id AND month IN (SELECT value FROM json_each(:targets))`,
+  ).run({ deductions: JSON.stringify(source.deductions), id, targets: JSON.stringify(targets) })
 }
 
 export function saveMonth(db: DatabaseSync, id: number, month: string, entry: Omit<Entry, 'checked'>): Entry {

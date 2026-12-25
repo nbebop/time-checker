@@ -139,6 +139,47 @@ test('deductions are saved per month, and changing them clears the check', async
   assert.deepEqual((await entry())?.deductions, [])
 })
 
+test('deductions can be applied to selected previous months', async () => {
+  const { send, jobs } = setup()
+  await send('POST', '/api/jobs', acme)
+  await send('POST', '/api/jobs', { ...acme, code: 'OTHER', name: 'Other' })
+  const save = (id: number, month: string, deductions: unknown[]) =>
+    send('PUT', `/api/jobs/${id}/months/${month}`, { hours: 100, rateCents: 3000, deductions })
+  const phone = { ...rent, name: 'Phone' }
+  await save(1, '2026-08', [])
+  await save(1, '2026-09', [rent])
+  await save(1, '2026-10', [phone])
+  await save(1, '2026-11', [rent])
+  await save(1, '2026-12', [])
+  await save(2, '2026-10', [])
+  for (const month of ['2026-08', '2026-09', '2026-10']) {
+    await send('PUT', `/api/jobs/1/months/${month}/check`, { checked: true })
+  }
+  const entry = async (month: string, job = 0) => (await jobs(month))[job].entry
+  const path = '/api/jobs/1/months/2026-11/previous'
+  const apply = (months: unknown) => send('PUT', `${path}/deductions`, { months })
+
+  const previous = (await (await send('GET', path)).json()) as { month: string }[]
+  assert.deepEqual(previous.map(({ month }) => month), ['2026-10', '2026-09', '2026-08'])
+
+  // Nothing changes when one of the months is not an earlier saved month.
+  for (const bad of ['2026-07', '2026-11', '2026-12']) assert.equal((await apply(['2026-10', bad])).status, 409, bad)
+  for (const bad of [undefined, [], '2026-10', ['2026-13'], [1]]) assert.equal((await apply(bad)).status, 400)
+  assert.deepEqual((await entry('2026-10'))?.deductions, [phone])
+
+  assert.equal((await apply(['2026-10', '2026-09'])).status, 204)
+  const october = await entry('2026-10')
+  assert.deepEqual(october?.deductions, [rent])
+  assert.equal(october?.checked, false)
+  assert.equal(october?.hours, 100)
+  assert.equal((await entry('2026-09'))?.checked, true) // same deductions, same amount
+  const august = await entry('2026-08')
+  assert.deepEqual(august?.deductions, [])
+  assert.equal(august?.checked, true)
+  assert.deepEqual((await entry('2026-12'))?.deductions, [])
+  assert.deepEqual((await entry('2026-10', 1))?.deductions, [])
+})
+
 test('jobs with history are archived, not deleted', async () => {
   const { send, jobs } = setup()
   await send('POST', '/api/jobs', acme)

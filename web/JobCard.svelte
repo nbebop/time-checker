@@ -16,6 +16,7 @@
   } from '../shared/money.ts'
   import * as api from './api.ts'
   import { formatInput, formatMoney } from './format.ts'
+  import PreviousMonthsDialog from './PreviousMonthsDialog.svelte'
 
   type Props = {
     job: Job
@@ -42,6 +43,9 @@
   let toggle = $state<HTMLElement>()
   let error = $state('')
   let saving = $state(false)
+  let pendingSave: Promise<void> | null = null
+  let choosingMonths = $state(false)
+  let appliedTo = $state(0)
   let destroyed = false
   onDestroy(() => (destroyed = true))
 
@@ -148,7 +152,20 @@
     if (!rows.some(isBlank)) rowsDraft = null
   }
 
-  async function save() {
+  /** Resolves once everything typed is saved, or an error is shown. */
+  function save(): Promise<void> {
+    pendingSave ??= persist().finally(() => (pendingSave = null))
+    return pendingSave
+  }
+
+  // Previous months get the saved deductions, so what was just typed is saved first.
+  async function chooseMonths() {
+    appliedTo = 0
+    await save()
+    if (!dirty && !error && savedDeductions.length) choosingMonths = true
+  }
+
+  async function persist() {
     if (saving) return
     if (bySession && (sessions === null || sessions > MAX_SESSIONS)) {
       error = `Enter sessions from 0 to ${MAX_SESSIONS / 100}, such as 12.`
@@ -197,7 +214,7 @@
       saving = false
     }
     if (typedNow() === typed) clearDrafts()
-    else await save() // edited while the request was running
+    else await persist() // edited while the request was running
   }
 
   async function toggleCheck(event: Event & { currentTarget: HTMLInputElement }) {
@@ -348,6 +365,12 @@
           {#if rows.length < MAX_DEDUCTIONS}
             <button type="button" class="quiet" onclick={addRow}>Add deduction</button>
           {/if}
+          {#if deductions.length}
+            <button type="button" class="quiet" onclick={chooseMonths}>Apply to previous months…</button>
+          {/if}
+          <p class="hint" role="status">
+            {#if appliedTo}Applied to {appliedTo} previous {appliedTo === 1 ? 'month' : 'months'}.{/if}
+          </p>
         </div>
         <button type="submit" hidden>Save</button>
       </form>
@@ -368,3 +391,13 @@
     </span>
   </label>
 </article>
+
+{#if choosingMonths}
+  <PreviousMonthsDialog
+    {job}
+    {month}
+    deductions={savedDeductions}
+    onclose={() => (choosingMonths = false)}
+    onapplied={(count) => (appliedTo = count)}
+  />
+{/if}
