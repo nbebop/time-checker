@@ -119,7 +119,7 @@
     {/each}
 
     {#if visible.length}
-      <button class="primary add-job" onclick={() => (dialog = { job: null })}>Add job</button>
+      <button class="add-job" onclick={() => (dialog = { job: null })}>Add new job</button>
     {/if}
 
     {#if hiddenArchived}
