@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { createApp } from '../server/app.ts'
 import { createJob, listJobs, openDb } from '../server/db.ts'
-import { amountCents, parseHundredths, type Job } from '../shared/money.ts'
+import { amountCents, parseHundredths, sessionHours, type Job } from '../shared/money.ts'
 
-const acme = { code: 'ACME', name: 'Acme', description: 'Support', rateCents: 3000 }
+const acme = { code: 'ACME', name: 'Acme', description: 'Support', rateCents: 3000, sessionLength: null }
 
 function setup() {
   const app = createApp(openDb(':memory:'))
@@ -40,7 +41,13 @@ test('months keep their own rate and are independent', async () => {
   await send('PUT', '/api/jobs/1/months/2026-11', { hours: 4250, rateCents: 3000 })
   assert.equal((await send('PUT', '/api/jobs/1', { ...acme, rateCents: 4000 })).status, 204)
   const [november] = await jobs('2026-11')
-  assert.deepEqual(november.entry, { hours: 4250, rateCents: 3000, checked: false })
+  assert.deepEqual(november.entry, {
+    hours: 4250,
+    sessions: null,
+    sessionLength: null,
+    rateCents: 3000,
+    checked: false,
+  })
   const [december] = await jobs('2026-12')
   assert.equal(december.entry, null)
   assert.equal(december.rateCents, 4000)
@@ -66,6 +73,28 @@ test('the check needs hours, survives an identical save and clears on any change
   await check()
   await send('PUT', `${month}/check`, { checked: false })
   assert.equal(await checked(), false)
+})
+
+test('sessions set the hours, and each month keeps its session length', async () => {
+  assert.equal(sessionHours(333, 75), 250) // 2.4975
+  const { send, jobs } = setup()
+  await send('POST', '/api/jobs', { ...acme, sessionLength: 150 })
+  const month = '/api/jobs/1/months/2026-12'
+  const entry = async () => (await jobs('2026-12'))[0].entry
+  await send('PUT', month, { sessions: 400, sessionLength: 150, rateCents: 3000 })
+  const saved = { hours: 600, sessions: 400, sessionLength: 150, rateCents: 3000 }
+  assert.deepEqual(await entry(), { ...saved, checked: false })
+
+  await send('PUT', '/api/jobs/1', { ...acme, sessionLength: 200 })
+  assert.equal((await jobs('2026-12'))[0].sessionLength, 200)
+  assert.deepEqual(await entry(), { ...saved, checked: false })
+
+  // The amount is the same when the calculated hours are typed instead, so the check stays.
+  await send('PUT', `${month}/check`, { checked: true })
+  await send('PUT', month, { hours: 600, rateCents: 3000 })
+  assert.deepEqual(await entry(), { ...saved, sessions: null, sessionLength: null, checked: true })
+  await send('PUT', month, { sessions: 400, sessionLength: 200, rateCents: 3000 })
+  assert.deepEqual(await entry(), { ...saved, hours: 800, sessionLength: 200, checked: false })
 })
 
 test('jobs with history are archived, not deleted', async () => {
@@ -111,6 +140,12 @@ test('rejects invalid input', async () => {
     ['PUT', '/api/jobs/1/months/2026-12', { hours: 74401, rateCents: 1 }],
     ['PUT', '/api/jobs/1/months/2026-12', { hours: '1', rateCents: 1 }],
     ['PUT', '/api/jobs/1/archived', { archived: 1 }],
+    ['POST', '/api/jobs', { ...acme, sessionLength: 0 }],
+    ['POST', '/api/jobs', { ...acme, sessionLength: undefined }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, rateCents: 1 }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 100, sessionLength: 0, rateCents: 1 }],
+    ['PUT', '/api/jobs/1/months/2026-12', { hours: 100, sessions: 100, sessionLength: 100, rateCents: 1 }],
+    ['PUT', '/api/jobs/1/months/2026-12', { sessions: 74500, sessionLength: 100, rateCents: 1 }],
   ]
   for (const [method, path, body] of cases) {
     assert.equal((await send(method, path, body)).status, 400, `${method} ${path} ${JSON.stringify(body)}`)
@@ -135,6 +170,43 @@ test('data survives reopening the file', () => {
     const second = openDb(path)
     assert.equal(listJobs(second, '2026-12')[0].code, 'ACME')
     second.close()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a version 1 file is upgraded with its data', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
+  try {
+    const path = join(dir, 'test.db')
+    const old = new DatabaseSync(path)
+    old.exec(`
+      CREATE TABLE jobs (
+        id INTEGER PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+      ) STRICT;
+      CREATE TABLE months (
+        job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE RESTRICT,
+        month TEXT NOT NULL,
+        hours_hundredths INTEGER NOT NULL CHECK (hours_hundredths >= 0),
+        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
+        checked_at TEXT,
+        PRIMARY KEY (job_id, month)
+      ) STRICT;
+      INSERT INTO jobs VALUES (1, 'ACME', 'Acme', '', 3000, 0);
+      INSERT INTO months VALUES (1, '2026-12', 4250, 3000, '2026-12-24T00:00:00.000Z');
+      PRAGMA user_version = 1;
+    `)
+    old.close()
+    const db = openDb(path)
+    const [job] = listJobs(db, '2026-12')
+    assert.equal(job.sessionLength, null)
+    assert.deepEqual(job.entry, { hours: 4250, sessions: null, sessionLength: null, rateCents: 3000, checked: true })
+    db.close()
   } finally {
     rmSync(dir, { recursive: true })
   }

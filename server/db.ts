@@ -5,7 +5,7 @@ import type { Entry, Job, JobInput } from '../shared/money.ts'
 
 export const DB_PATH = join(import.meta.dirname, '..', 'data', 'time-checker.db')
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 
 /** A request that is well formed but not possible in the current state. */
 export class ConflictError extends Error {}
@@ -42,14 +42,26 @@ export function openDb(path: string): DatabaseSync {
       COMMIT;
     `)
   }
+  if (version < 2) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE jobs ADD COLUMN session_length INTEGER CHECK (session_length > 0);
+      ALTER TABLE months ADD COLUMN sessions_hundredths INTEGER CHECK (sessions_hundredths >= 0);
+      ALTER TABLE months ADD COLUMN session_length INTEGER
+        CHECK (session_length > 0 AND (session_length IS NULL) = (sessions_hundredths IS NULL));
+      PRAGMA user_version = 2;
+      COMMIT;
+    `)
+  }
   return db
 }
 
 export function listJobs(db: DatabaseSync, month: string): Job[] {
   const rows = db
     .prepare(
-      `SELECT j.id, j.code, j.name, j.description, j.rate_cents, j.archived,
-              m.hours_hundredths, m.rate_cents AS month_rate, m.checked_at,
+      `SELECT j.id, j.code, j.name, j.description, j.rate_cents, j.session_length, j.archived,
+              m.hours_hundredths, m.sessions_hundredths, m.session_length AS month_session_length,
+              m.rate_cents AS month_rate, m.checked_at,
               EXISTS (SELECT 1 FROM months h WHERE h.job_id = j.id) AS has_history
        FROM jobs j LEFT JOIN months m ON m.job_id = j.id AND m.month = ?
        ORDER BY j.name COLLATE NOCASE, j.id`,
@@ -61,12 +73,19 @@ export function listJobs(db: DatabaseSync, month: string): Job[] {
     name: row.name,
     description: row.description,
     rateCents: row.rate_cents,
+    sessionLength: row.session_length,
     archived: row.archived === 1,
     hasHistory: row.has_history === 1,
     entry:
       row.hours_hundredths === null
         ? null
-        : { hours: row.hours_hundredths, rateCents: row.month_rate, checked: row.checked_at !== null },
+        : {
+            hours: row.hours_hundredths,
+            sessions: row.sessions_hundredths,
+            sessionLength: row.month_session_length,
+            rateCents: row.month_rate,
+            checked: row.checked_at !== null,
+          },
   }))
 }
 
@@ -80,8 +99,8 @@ function explainDuplicate(error: unknown, code: string): never {
 export function createJob(db: DatabaseSync, job: JobInput): number {
   try {
     const result = db
-      .prepare('INSERT INTO jobs (code, name, description, rate_cents) VALUES (?, ?, ?, ?)')
-      .run(job.code, job.name, job.description, job.rateCents)
+      .prepare('INSERT INTO jobs (code, name, description, rate_cents, session_length) VALUES (?, ?, ?, ?, ?)')
+      .run(job.code, job.name, job.description, job.rateCents, job.sessionLength)
     return Number(result.lastInsertRowid)
   } catch (error) {
     explainDuplicate(error, job.code)
@@ -91,8 +110,8 @@ export function createJob(db: DatabaseSync, job: JobInput): number {
 export function updateJob(db: DatabaseSync, id: number, job: JobInput): void {
   try {
     const result = db
-      .prepare('UPDATE jobs SET code = ?, name = ?, description = ?, rate_cents = ? WHERE id = ?')
-      .run(job.code, job.name, job.description, job.rateCents, id)
+      .prepare('UPDATE jobs SET code = ?, name = ?, description = ?, rate_cents = ?, session_length = ? WHERE id = ?')
+      .run(job.code, job.name, job.description, job.rateCents, job.sessionLength, id)
     if (!result.changes) throw new NotFoundError('This job no longer exists.')
   } catch (error) {
     explainDuplicate(error, job.code)
@@ -114,27 +133,40 @@ export function deleteJob(db: DatabaseSync, id: number): void {
 
 function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
   const row = db
-    .prepare('SELECT hours_hundredths, rate_cents, checked_at FROM months WHERE job_id = ? AND month = ?')
+    .prepare(
+      `SELECT hours_hundredths, sessions_hundredths, session_length, rate_cents, checked_at
+       FROM months WHERE job_id = ? AND month = ?`,
+    )
     .get(id, month) as Record<string, any> | undefined
-  return row ? { hours: row.hours_hundredths, rateCents: row.rate_cents, checked: row.checked_at !== null } : null
+  if (!row) return null
+  return {
+    hours: row.hours_hundredths,
+    sessions: row.sessions_hundredths,
+    sessionLength: row.session_length,
+    rateCents: row.rate_cents,
+    checked: row.checked_at !== null,
+  }
 }
 
-export function saveMonth(db: DatabaseSync, id: number, month: string, hours: number, rateCents: number): Entry {
+export function saveMonth(db: DatabaseSync, id: number, month: string, entry: Omit<Entry, 'checked'>): Entry {
   const job = db.prepare('SELECT archived FROM jobs WHERE id = ?').get(id) as { archived: number } | undefined
   if (!job) throw new NotFoundError('This job no longer exists.')
   if (job.archived && !getEntry(db, id, month)) {
     throw new ConflictError('This job is archived. Restore it to add hours.')
   }
-  // The check confirms one specific amount, so it only survives an identical save.
+  // The check confirms one specific amount, so it only survives a save with the same hours and rate.
   db.prepare(
-    `INSERT INTO months (job_id, month, hours_hundredths, rate_cents) VALUES (?, ?, ?, ?)
+    `INSERT INTO months (job_id, month, hours_hundredths, sessions_hundredths, session_length, rate_cents)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (job_id, month) DO UPDATE SET
        checked_at = CASE
          WHEN hours_hundredths = excluded.hours_hundredths AND rate_cents = excluded.rate_cents
          THEN checked_at END,
        hours_hundredths = excluded.hours_hundredths,
+       sessions_hundredths = excluded.sessions_hundredths,
+       session_length = excluded.session_length,
        rate_cents = excluded.rate_cents`,
-  ).run(id, month, hours, rateCents)
+  ).run(id, month, entry.hours, entry.sessions, entry.sessionLength, entry.rateCents)
   return getEntry(db, id, month)!
 }
 

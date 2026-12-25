@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MAX_RATE, parseHundredths, type Job } from '../shared/money.ts'
+  import { MAX_HOURS, MAX_RATE, parseHundredths, type Job } from '../shared/money.ts'
   import * as api from './api.ts'
   import { formatInput } from './format.ts'
 
@@ -12,6 +12,7 @@
   let name = $state(job?.name ?? '')
   let code = $state(job?.code ?? '')
   let rate = $state(job ? formatInput(job.rateCents) : '')
+  let sessionLength = $state(job?.sessionLength ? formatInput(job.sessionLength) : '')
   let description = $state(job?.description ?? '')
   let error = $state('')
   let busy = $state(false)
@@ -41,7 +42,12 @@
       error = `Enter a rate from 0 to ${MAX_RATE / 100}, such as 30.50.`
       return
     }
-    const input = { name, code: code.trim(), description, rateCents }
+    const length = sessionLength.trim() ? parseHundredths(sessionLength) : null
+    if (sessionLength.trim() && (!length || length > MAX_HOURS)) {
+      error = `Enter hours per session above 0 and up to ${MAX_HOURS / 100}, such as 1.5.`
+      return
+    }
+    const input = { name, code: code.trim(), description, rateCents, sessionLength: length }
     void run(() => (job ? api.updateJob(job.id, input) : api.createJob(input)))
   }
 
@@ -76,7 +82,11 @@
         <input bind:value={rate} required inputmode="decimal" autocomplete="off" />
       </label>
     </div>
-    {#if job}<p class="hint">A new rate applies to months without saved hours.</p>{/if}
+    <label>
+      <span>Hours per session (optional)</span>
+      <input bind:value={sessionLength} inputmode="decimal" autocomplete="off" />
+    </label>
+    {#if job}<p class="hint">Saved months keep their own rate and session length.</p>{/if}
     <label>
       <span>Description (optional)</span>
       <textarea bind:value={description} rows="3" maxlength="1000"></textarea>
