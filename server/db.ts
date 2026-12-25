@@ -5,7 +5,7 @@ import type { Entry, Job, JobInput } from '../shared/money.ts'
 
 export const DB_PATH = join(import.meta.dirname, '..', 'data', 'time-checker.db')
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 /** A request that is well formed but not possible in the current state. */
 export class ConflictError extends Error {}
@@ -53,6 +53,14 @@ export function openDb(path: string): DatabaseSync {
       COMMIT;
     `)
   }
+  if (version < 3) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE months ADD COLUMN deductions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(deductions));
+      PRAGMA user_version = 3;
+      COMMIT;
+    `)
+  }
   return db
 }
 
@@ -61,7 +69,7 @@ export function listJobs(db: DatabaseSync, month: string): Job[] {
     .prepare(
       `SELECT j.id, j.code, j.name, j.description, j.rate_cents, j.session_length, j.archived,
               m.hours_hundredths, m.sessions_hundredths, m.session_length AS month_session_length,
-              m.rate_cents AS month_rate, m.checked_at,
+              m.rate_cents AS month_rate, m.deductions, m.checked_at,
               EXISTS (SELECT 1 FROM months h WHERE h.job_id = j.id) AS has_history
        FROM jobs j LEFT JOIN months m ON m.job_id = j.id AND m.month = ?
        ORDER BY j.name COLLATE NOCASE, j.id`,
@@ -84,6 +92,7 @@ export function listJobs(db: DatabaseSync, month: string): Job[] {
             sessions: row.sessions_hundredths,
             sessionLength: row.month_session_length,
             rateCents: row.month_rate,
+            deductions: JSON.parse(row.deductions),
             checked: row.checked_at !== null,
           },
   }))
@@ -134,7 +143,7 @@ export function deleteJob(db: DatabaseSync, id: number): void {
 function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
   const row = db
     .prepare(
-      `SELECT hours_hundredths, sessions_hundredths, session_length, rate_cents, checked_at
+      `SELECT hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions, checked_at
        FROM months WHERE job_id = ? AND month = ?`,
     )
     .get(id, month) as Record<string, any> | undefined
@@ -144,6 +153,7 @@ function getEntry(db: DatabaseSync, id: number, month: string): Entry | null {
     sessions: row.sessions_hundredths,
     sessionLength: row.session_length,
     rateCents: row.rate_cents,
+    deductions: JSON.parse(row.deductions),
     checked: row.checked_at !== null,
   }
 }
@@ -154,19 +164,21 @@ export function saveMonth(db: DatabaseSync, id: number, month: string, entry: Om
   if (job.archived && !getEntry(db, id, month)) {
     throw new ConflictError('This job is archived. Restore it to add hours.')
   }
-  // The check confirms one specific amount, so it only survives a save with the same hours and rate.
+  // The check confirms one specific amount, so it only survives a save with the same hours, rate and deductions.
   db.prepare(
-    `INSERT INTO months (job_id, month, hours_hundredths, sessions_hundredths, session_length, rate_cents)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO months (job_id, month, hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (job_id, month) DO UPDATE SET
        checked_at = CASE
          WHEN hours_hundredths = excluded.hours_hundredths AND rate_cents = excluded.rate_cents
+           AND deductions = excluded.deductions
          THEN checked_at END,
        hours_hundredths = excluded.hours_hundredths,
        sessions_hundredths = excluded.sessions_hundredths,
        session_length = excluded.session_length,
-       rate_cents = excluded.rate_cents`,
-  ).run(id, month, entry.hours, entry.sessions, entry.sessionLength, entry.rateCents)
+       rate_cents = excluded.rate_cents,
+       deductions = excluded.deductions`,
+  ).run(id, month, entry.hours, entry.sessions, entry.sessionLength, entry.rateCents, JSON.stringify(entry.deductions))
   return getEntry(db, id, month)!
 }
 

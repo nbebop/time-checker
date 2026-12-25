@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { amountCents, type Entry, type Job } from '../shared/money.ts'
+  import { payoutCents, type Entry, type Job } from '../shared/money.ts'
   import * as api from './api.ts'
   import { currentMonth, formatMoney, formatMonth, shiftMonth } from './format.ts'
   import JobCard from './JobCard.svelte'
@@ -20,7 +20,7 @@
     let checked = 0
     for (const { entry } of jobs) {
       if (!entry) continue
-      const amount = amountCents(entry.hours, entry.rateCents)
+      const amount = payoutCents(entry)
       expected += amount
       if (entry.checked) checked += amount
     }

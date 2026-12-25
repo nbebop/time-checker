@@ -1,18 +1,31 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { Hono, type Context } from 'hono'
-import { MAX_HOURS, MAX_RATE, MAX_SESSIONS, sessionHours, type Entry, type JobInput } from '../shared/money.ts'
+import {
+  MAX_DEDUCTIONS,
+  MAX_HOURS,
+  MAX_RATE,
+  MAX_SESSIONS,
+  MAX_VAT,
+  sessionHours,
+  type Deduction,
+  type Entry,
+  type JobInput,
+} from '../shared/money.ts'
 import * as store from './db.ts'
 
 class InputError extends Error {}
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1'])
 
-async function readBody(c: Context): Promise<Record<string, unknown>> {
-  const body: unknown = await c.req.json().catch(() => null)
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new InputError('Expected a JSON object.')
   }
-  return body as Record<string, unknown>
+  return value as Record<string, unknown>
+}
+
+async function readBody(c: Context): Promise<Record<string, unknown>> {
+  return record(await c.req.json().catch(() => null))
 }
 
 function integer(value: unknown, max: number, label: string): number {
@@ -55,17 +68,30 @@ function jobInput(body: Record<string, unknown>): JobInput {
   }
 }
 
+// The list is required, so a page from before deductions existed cannot erase them.
+function deductionList(value: unknown): Deduction[] {
+  if (!Array.isArray(value)) throw new InputError('Deductions are missing. Reload the page and try again.')
+  if (value.length > MAX_DEDUCTIONS) throw new InputError(`A month can have at most ${MAX_DEDUCTIONS} deductions.`)
+  return value.map(record).map((item) => ({
+    name: text(item.name, 1, 100, 'Deduction name'),
+    priceCents: integer(item.priceCents, MAX_RATE, 'Deduction amount'),
+    hourly: boolean(item.hourly, 'Per hour'),
+    vat: integer(item.vat, MAX_VAT, 'VAT'),
+  }))
+}
+
 /** A month is entered as hours, or as sessions from which the hours follow. */
 function monthInput(body: Record<string, unknown>): Omit<Entry, 'checked'> {
   const rateCents = integer(body.rateCents, MAX_RATE, 'Hourly rate')
+  const deductions = deductionList(body.deductions)
   if (body.sessions === undefined && body.sessionLength === undefined) {
-    return { hours: integer(body.hours, MAX_HOURS, 'Hours'), sessions: null, sessionLength: null, rateCents }
+    return { hours: integer(body.hours, MAX_HOURS, 'Hours'), sessions: null, sessionLength: null, rateCents, deductions }
   }
   if (body.hours !== undefined) throw new InputError('Enter either hours or sessions, not both.')
   const sessions = integer(body.sessions, MAX_SESSIONS, 'Sessions')
   const length = sessionLength(body.sessionLength)
   const hours = integer(sessionHours(sessions, length), MAX_HOURS, 'Hours')
-  return { hours, sessions, sessionLength: length, rateCents }
+  return { hours, sessions, sessionLength: length, rateCents, deductions }
 }
 
 function idParam(c: Context): number {
