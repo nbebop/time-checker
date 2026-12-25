@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { amountCents, MAX_HOURS, MAX_RATE, parseHundredths, type Entry, type Job } from '../shared/money.ts'
+  import {
+    amountCents,
+    MAX_HOURS,
+    MAX_RATE,
+    MAX_SESSIONS,
+    parseHundredths,
+    sessionHours,
+    type Entry,
+    type Job,
+  } from '../shared/money.ts'
   import * as api from './api.ts'
   import { formatInput, formatMoney } from './format.ts'
 
@@ -18,6 +27,7 @@
   const month = props.month
 
   // Null means "not edited": the field then shows the saved value.
+  let sessionsDraft = $state<string | null>(null)
   let hoursDraft = $state<string | null>(null)
   let rateDraft = $state<string | null>(null)
   let error = $state('')
@@ -26,17 +36,30 @@
   onDestroy(() => (destroyed = true))
 
   const savedRate = $derived(job.entry?.rateCents ?? job.rateCents)
-  const hoursText = $derived(hoursDraft ?? (job.entry ? formatInput(job.entry.hours) : ''))
+  const savedSessions = $derived(job.entry?.sessions ?? null)
+  const sessionLength = $derived(job.entry?.sessionLength ?? job.sessionLength)
+  const sessionsText = $derived(sessionsDraft ?? (savedSessions === null ? '' : formatInput(savedSessions)))
+  const bySession = $derived(sessionLength !== null && sessionsText.trim() !== '')
+  const sessions = $derived(bySession ? parseHundredths(sessionsText) : null)
+  // Filled-in sessions decide the hours. Without them the hours are typed.
+  const hoursText = $derived.by(() => {
+    if (bySession) return sessions === null ? '' : formatInput(sessionHours(sessions, sessionLength!))
+    return hoursDraft ?? (job.entry ? formatInput(job.entry.hours) : '')
+  })
   const rateText = $derived(rateDraft ?? formatInput(savedRate))
   const hours = $derived(parseHundredths(hoursText))
   const rate = $derived(parseHundredths(rateText))
-  const dirty = $derived(hours !== (job.entry?.hours ?? null) || rate !== savedRate)
+  const dirty = $derived(sessions !== savedSessions || hours !== (job.entry?.hours ?? null) || rate !== savedRate)
   const checked = $derived(!!job.entry?.checked && !dirty)
   const locked = $derived(job.archived && !job.entry)
   const id = $props.id()
 
   async function save() {
     if (saving) return
+    if (bySession && (sessions === null || sessions > MAX_SESSIONS)) {
+      error = `Enter sessions from 0 to ${MAX_SESSIONS / 100}, such as 12.`
+      return
+    }
     if (!hoursText.trim() && !job.entry) return
     if (hours === null || hours > MAX_HOURS) {
       error = `Enter hours from 0 to ${MAX_HOURS / 100}, such as 42.5.`
@@ -48,14 +71,20 @@
     }
     error = ''
     if (!dirty) {
-      hoursDraft = rateDraft = null
+      sessionsDraft = hoursDraft = rateDraft = null
       return
     }
-    const typed = [hoursText, rateText]
+    const typed = [sessionsText, hoursText, rateText]
     const target = job
     saving = true
     try {
-      const entry = await api.saveMonth(target.id, month, hours, rate)
+      const entry = await api.saveMonth(
+        target.id,
+        month,
+        sessions !== null && sessionLength !== null
+          ? { sessions, sessionLength, rateCents: rate }
+          : { hours, rateCents: rate },
+      )
       props.onentry(target.id, month, entry)
     } catch (cause) {
       const message = (cause as Error).message
@@ -65,8 +94,9 @@
     } finally {
       saving = false
     }
-    if (hoursText === typed[0] && rateText === typed[1]) hoursDraft = rateDraft = null
-    else await save() // edited while the request was running
+    if (sessionsText === typed[0] && hoursText === typed[1] && rateText === typed[2]) {
+      sessionsDraft = hoursDraft = rateDraft = null
+    } else await save() // edited while the request was running
   }
 
   async function toggleCheck(event: Event & { currentTarget: HTMLInputElement }) {
@@ -103,6 +133,20 @@
       <p class="hint">Restore this job from Edit to add hours.</p>
     {:else}
       <form class="sum" onsubmit={submit}>
+        {#if sessionLength !== null}
+          <label>
+            <span>Sessions ({formatInput(sessionLength)} h)</span>
+            <input
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0"
+              value={sessionsText}
+              oninput={(event) => (sessionsDraft = event.currentTarget.value)}
+              onblur={save}
+              aria-describedby={error ? `${id}-error` : undefined}
+            />
+          </label>
+        {/if}
         <label>
           <span>Hours</span>
           <input
@@ -110,6 +154,7 @@
             autocomplete="off"
             placeholder="0"
             value={hoursText}
+            readonly={bySession}
             oninput={(event) => (hoursDraft = event.currentTarget.value)}
             onblur={save}
             aria-describedby={error ? `${id}-error` : undefined}

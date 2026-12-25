@@ -74,6 +74,7 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
   padding: 0.5rem 0.6rem;
 }
 .sum input { width: 6.5rem; font-size: 1.25rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sum input:read-only { background: none; border-style: dotted; }
 .sign { font-size: 1.25rem; padding-bottom: 0.55rem; }
 .sum output {
   font-size: 1.75rem;

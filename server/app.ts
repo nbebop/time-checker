@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { Hono, type Context } from 'hono'
-import { MAX_HOURS, MAX_RATE, type JobInput } from '../shared/money.ts'
+import { MAX_HOURS, MAX_RATE, MAX_SESSIONS, sessionHours, type Entry, type JobInput } from '../shared/money.ts'
 import * as store from './db.ts'
 
 class InputError extends Error {}
@@ -20,6 +20,12 @@ function integer(value: unknown, max: number, label: string): number {
     throw new InputError(`${label} must be between 0 and ${max / 100}, with at most two decimals.`)
   }
   return value
+}
+
+function sessionLength(value: unknown): number {
+  const length = integer(value, MAX_HOURS, 'Hours per session')
+  if (length === 0) throw new InputError('Hours per session must be more than 0.')
+  return length
 }
 
 function text(value: unknown, min: number, max: number, label: string): string {
@@ -45,7 +51,21 @@ function jobInput(body: Record<string, unknown>): JobInput {
     name: text(body.name, 1, 100, 'Name'),
     description: text(body.description, 0, 1000, 'Description'),
     rateCents: integer(body.rateCents, MAX_RATE, 'Hourly rate'),
+    sessionLength: body.sessionLength === null ? null : sessionLength(body.sessionLength),
   }
+}
+
+/** A month is entered as hours, or as sessions from which the hours follow. */
+function monthInput(body: Record<string, unknown>): Omit<Entry, 'checked'> {
+  const rateCents = integer(body.rateCents, MAX_RATE, 'Hourly rate')
+  if (body.sessions === undefined && body.sessionLength === undefined) {
+    return { hours: integer(body.hours, MAX_HOURS, 'Hours'), sessions: null, sessionLength: null, rateCents }
+  }
+  if (body.hours !== undefined) throw new InputError('Enter either hours or sessions, not both.')
+  const sessions = integer(body.sessions, MAX_SESSIONS, 'Sessions')
+  const length = sessionLength(body.sessionLength)
+  const hours = integer(sessionHours(sessions, length), MAX_HOURS, 'Hours')
+  return { hours, sessions, sessionLength: length, rateCents }
 }
 
 function idParam(c: Context): number {
@@ -107,9 +127,7 @@ export function createApp(db: DatabaseSync): Hono {
 
   app.put('/api/jobs/:id/months/:month', async (c) => {
     const body = await readBody(c)
-    const hours = integer(body.hours, MAX_HOURS, 'Hours')
-    const rate = integer(body.rateCents, MAX_RATE, 'Hourly rate')
-    return c.json(store.saveMonth(db, idParam(c), monthParam(c), hours, rate))
+    return c.json(store.saveMonth(db, idParam(c), monthParam(c), monthInput(body)))
   })
 
   app.put('/api/jobs/:id/months/:month/check', async (c) => {

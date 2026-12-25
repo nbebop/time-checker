@@ -17,13 +17,15 @@ Open http://localhost:3000. The app is only reachable from this computer and has
 ## How it works
 
 - Each month stores its own hours and hourly rate. Changing a job's rate does not alter months already saved.
+- Give a job "Hours per session" to enter sessions on its card. The hours then follow from the sessions. Clear the sessions to type hours instead.
+- Each month also stores its own session length.
 - Changing the hours or rate of a month clears its bank check.
 - Jobs with saved months can be archived, but not deleted.
 - All amounts are in euros.
 
 ## Data and backup
 
-Everything is stored in `data/time-checker.db`. To back it up, stop the app and copy that file.
+Everything is stored in `data/time-checker.db`. To back it up, stop the app and copy that file. An update can upgrade this file, after which older versions of the app cannot open it.
 
 ## Development
 
