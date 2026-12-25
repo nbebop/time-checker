@@ -118,6 +118,10 @@
       </div>
     {/each}
 
+    {#if visible.length}
+      <button class="primary add-job" onclick={() => (dialog = { job: null })}>Add job</button>
+    {/if}
+
     {#if hiddenArchived}
       <label class="archived-toggle">
         <input type="checkbox" bind:checked={showArchived} />
