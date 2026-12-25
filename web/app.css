@@ -52,7 +52,7 @@ main { display: grid; gap: 1rem; margin-top: 1.75rem; }
   display: grid;
   grid-template-columns: 1fr 12.5rem;
   background: var(--tint);
-  border-radius: 4px;
+  border-radius: 16px;
   transition: background-color 0.25s;
 }
 .slip.checked { --tint: var(--settled); --line: var(--settled-line); }
