@@ -18,6 +18,22 @@ Status: not started. Cloudflare facts researched on 2026-12-26, Mailtrap facts c
 
 Do the stages in order. Each ends with a check to pass before moving on.
 
+## Homepage
+
+The homepage in `homepage/` is a set of static files for `tickmypay.com`, separate from the app at `time.tickmypay.com`. It needs no build and can go online before the app. It only needs the Cloudflare account from stage 1.
+
+- [ ] Set `DONATION_URL` near the end of `homepage/index.html` to your donation page. The donation section stays hidden while it is empty.
+- [ ] Look at it locally with `npx vite homepage`.
+- [ ] Deploy it. Wrangler asks you to sign in the first time:
+
+```
+npx wrangler deploy --name tickmypay-homepage --assets homepage --compatibility-date 2026-12-01 --domain tickmypay.com
+```
+
+- [ ] Once the app is online, change "Run it on your computer" and "Your data stays with you" on the homepage. They describe the local version.
+
+**Check:** https://tickmypay.com shows the homepage.
+
 ## 1. Create the accounts
 
 - [ ] Create a [Cloudflare account](https://dash.cloudflare.com/sign-up) on the free plan, and turn on two-factor authentication.

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Time Checker: know which jobs have paid you</title>
+    <meta name="description" content="Enter your hours per job, see the pay to expect, and tick it off when the money reaches your bank account." />
+    <meta property="og:title" content="Time Checker" />
+    <meta property="og:description" content="Enter your hours per job, see the pay to expect, and tick it off when the money reaches your bank account." />
+    <meta property="og:url" content="https://tickmypay.com/" />
+    <meta property="og:type" content="website" />
+    <link rel="canonical" href="https://tickmypay.com/" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='5' width='32' height='22' rx='3' fill='%231d6b4a'/%3E%3Cpath d='M9 16l5 5 9-10' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E" />
+    <link rel="preload" href="fonts/sofia-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="/">
+        <svg viewBox="0 5 32 22" aria-hidden="true"><rect y="5" width="32" height="22" rx="3" /><path d="M9 16l5 5 9-10" /></svg>
+        Time Checker
+      </a>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="https://github.com/nbebop/time-checker">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="wrap hero">
+        <div class="pitch">
+          <h1>Know which jobs have paid you</h1>
+          <p class="lead">Enter the hours you worked for each job and see how much to expect. When the money reaches your bank account, tick it off.</p>
+          <p class="actions">
+            <a class="button" href="#start">Get started</a>
+            <a href="#how">How it works</a>
+          </p>
+        </div>
+
+        <div class="demo" role="group" aria-label="Example month">
+          <dl class="totals">
+            <div><dt>Expected</dt><dd>€1,185.75</dd></div>
+            <div class="settled"><dt>Checked</dt><dd id="checked">€616.25</dd></div>
+            <div class="open"><dt>Still open</dt><dd id="open">€569.50</dd></div>
+          </dl>
+
+          <article class="slip">
+            <div class="body">
+              <h2>Guitar lessons</h2>
+              <p>18 hours × €35.00</p>
+              <p>Room rent −€60.50</p>
+              <p class="amount">€569.50</p>
+            </div>
+            <label class="stub">
+              <input type="checkbox" data-cents="56950" autocomplete="off" aria-label="Guitar lessons received in bank" />
+              <span>Received in bank</span>
+            </label>
+          </article>
+
+          <article class="slip">
+            <div class="body">
+              <h2>Café shifts</h2>
+              <p>42.5 hours × €14.50</p>
+              <p class="amount">€616.25</p>
+            </div>
+            <label class="stub">
+              <input type="checkbox" data-cents="61625" autocomplete="off" checked aria-label="Café shifts received in bank" />
+              <span>Received in bank</span>
+            </label>
+          </article>
+          <p class="note">Example month. Try ticking a payment.</p>
+        </div>
+      </section>
+
+      <section class="band" id="how">
+        <div class="wrap">
+          <h2>Three steps a month</h2>
+          <ol class="steps">
+            <li>
+              <h3>Enter your hours</h3>
+              <p>Type the hours for each job. If you work in fixed sessions, enter how many you did and the hours follow.</p>
+            </li>
+            <li>
+              <h3>See what to expect</h3>
+              <p>Your rate and any deductions, such as rent plus VAT, give the amount that should arrive.</p>
+            </li>
+            <li>
+              <h3>Check your bank</h3>
+              <p>Compare the amount with your bank statement and tick it off. Whatever is left is still owed to you.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="wrap details">
+        <h2>Built for more than one job</h2>
+        <dl>
+          <div>
+            <dt>Rates can change</dt>
+            <dd>Every month keeps its own rate, so a raise never alters the months you already saved.</dd>
+          </div>
+          <div>
+            <dt>Checks stay honest</dt>
+            <dd>If you edit the amount of a month, its tick is cleared so you compare it with your bank again.</dd>
+          </div>
+          <div>
+            <dt>Your data stays with you</dt>
+            <dd>Everything is saved in one file on your computer. There is no account and no link to your bank.</dd>
+          </div>
+          <div>
+            <dt>Old jobs stay on record</dt>
+            <dd>Archive a job when it ends. The months you saved for it remain.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="band" id="start">
+        <div class="wrap start">
+          <div>
+            <h2>Run it on your computer</h2>
+            <p>Time Checker is free. You need <a href="https://nodejs.org/">Node.js</a> 24 or newer and Git. Amounts are in euros.</p>
+            <p>Once it is running, open <code>http://localhost:3000</code>.</p>
+            <p><a href="https://github.com/nbebop/time-checker">View the code on GitHub</a></p>
+          </div>
+          <pre tabindex="0" aria-label="Commands to install and start Time Checker"><code>git clone https://github.com/nbebop/time-checker.git
+cd time-checker
+npm install
+npm run build
+npm start</code></pre>
+        </div>
+      </section>
+
+      <section class="wrap donate" id="donate" hidden>
+        <div>
+          <h2>Offer me a coffee</h2>
+          <p>If Time Checker saves you some time, a small donation helps keep it going.</p>
+        </div>
+        <a class="button" id="donate-link">Donate</a>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>Time Checker</span>
+      <a href="https://github.com/nbebop/time-checker/issues">Report a problem</a>
+    </footer>
+
+    <script>
+      // The full address of the donation page. While this is empty, the donation section stays hidden.
+      const DONATION_URL = ''
+
+      if (DONATION_URL) {
+        document.getElementById('donate-link').href = DONATION_URL
+        document.getElementById('donate').hidden = false
+      }
+
+      const euro = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+      const boxes = [...document.querySelectorAll('.demo input')]
+      const sum = (list) => euro.format(list.reduce((total, box) => total + Number(box.dataset.cents), 0) / 100)
+      for (const box of boxes) {
+        box.addEventListener('change', () => {
+          document.getElementById('checked').textContent = sum(boxes.filter((item) => item.checked))
+          document.getElementById('open').textContent = sum(boxes.filter((item) => !item.checked))
+        })
+      }
+    </script>
+  </body>
+</html>
