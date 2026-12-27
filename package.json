@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server/index.ts",
+    "email:test": "node --env-file-if-exists=.env server/send-test-email.ts",
     "test": "node --test \"test/*.test.ts\"",
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
