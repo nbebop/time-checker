@@ -1,12 +1,12 @@
 # Deploying Time Checker on Cloudflare
 
-Status: not started. Researched on 2026-12-26. Limits and prices change, so check the linked pages again before acting.
+Status: not started. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
 
 ## Summary
 
 - Cloudflare Workers serves the interface and the API. D1, Cloudflare's hosted SQLite, stores the data.
 - Users sign up and sign in with a code sent by email. There are no passwords, because hashing them safely is unlikely to fit the free plan's 10 ms of CPU time per request.
-- Better Auth handles sign-in inside the app, and Resend sends the emails. Nothing needs a container.
+- Better Auth handles sign-in inside the app, and Mailtrap sends the emails. Nothing needs a container.
 - Everything fits a free plan except the domain, roughly €10 a year.
 - The online version replaces the local one. Keeping both would mean maintaining two storage versions.
 
@@ -14,14 +14,14 @@ Status: not started. Researched on 2026-12-26. Limits and prices change, so chec
 |---|---|
 | [Workers](https://developers.cloudflare.com/workers/platform/limits/) | 100,000 requests a day, 10 ms CPU per request; [static files are unlimited](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) |
 | [D1](https://developers.cloudflare.com/d1/platform/pricing/) | 5 million rows read and 100,000 written a day, [500 MB per database](https://developers.cloudflare.com/d1/platform/limits/) |
-| [Resend](https://resend.com/pricing) | 100 emails a day, 3,000 a month |
+| [Mailtrap](https://mailtrap.io/pricing) | 150 emails a day, 4,000 a month, 1 sending domain |
 
 Do the stages in order. Each ends with a check to pass before moving on.
 
 ## 1. Create the accounts
 
 - [ ] Create a [Cloudflare account](https://dash.cloudflare.com/sign-up) on the free plan, and turn on two-factor authentication.
-- [ ] Create a [Resend account](https://resend.com/signup). Until you verify a domain, it [only sends to your own account's address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain), from `onboarding@resend.dev`. That is enough for stages 2 to 5.
+- [ ] Create a [Mailtrap account](https://mailtrap.io/). Mailtrap [only sends from verified domains](https://docs.mailtrap.io/email-api-smtp/setup/sending-domain). Its Demo domain is limited to your account's own address, but whether the API accepts it is unconfirmed. Stage 6 sets up `tickmypay.com`, which is needed before codes can reach other people.
 - [ ] Install the tools and sign in:
 
 ```
@@ -110,18 +110,18 @@ betterAuth({
   rateLimit: { enabled: true, storage: 'database' },
   advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
   user: { deleteUser: { enabled: true, beforeDelete: /* see below */ } },
-  plugins: [emailOTP({ storeOTP: 'hashed', sendVerificationOTP: /* call Resend */ })],
+  plugins: [emailOTP({ storeOTP: 'hashed', sendVerificationOTP: /* call sendEmail in server/email.ts */ })],
 })
 ```
 
 - [ ] **Mount it** at `/api/auth/*`, before the final `/api/*` route that answers 404.
 - [ ] **Require a session** on every other `/api/*` route. Answer 401 without one, and take `userId` only from the session, never from the request.
 - [ ] **Replace the localhost check** in `server/app.ts`: writes must come from the app's own origin. Keep the JSON content type check.
-- [ ] **Send the code** through Resend's API inside `waitUntil`, so the response time does not reveal anything. Log failures, but never the code.
+- [ ] **Send the code** with `sendEmail` in `server/email.ts`, which calls [Mailtrap's Email Sending API](https://docs.mailtrap.io/developers) inside `waitUntil`, so the response time does not reveal anything. Log failures, but never the code.
 - [ ] **Delete jobs before the account.** In `beforeDelete`, delete the user's `months` and then `jobs` in one `DB.batch()`. Without this, deletion fails but still signs the user out.
 - [ ] **Limit who can sign up for now.** Only send codes to a list of invited addresses, and give everyone else the same response.
 - [ ] **Interface:** add screens for the email and the code, a sign-out button, and a return to sign-in on a 401. Change the "Time Checker is not running" message in `web/api.ts`.
-- [ ] **Local secrets:** put `BETTER_AUTH_URL="http://localhost:5173"`, `BETTER_AUTH_SECRET` and `RESEND_API_KEY` in `.dev.vars`. Generate the secret with:
+- [ ] **Local secrets:** put `BETTER_AUTH_URL="http://localhost:5173"`, `BETTER_AUTH_SECRET` and `MAILTRAP_API_TOKEN` in `.dev.vars`. Generate the secret with:
 
 ```
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
@@ -133,19 +133,19 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 ## 6. Set up the domain and email
 
-- [ ] Buy a domain. Cloudflare Registrar is simplest, because the domain [must be managed by Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). For a domain bought elsewhere, add it to Cloudflare and change its nameservers.
-- [ ] [Add the domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and copy the DNS records it shows into Cloudflare. Set any CNAME to "DNS only". Verification can take up to 72 hours.
-- [ ] Add a DMARC record, which helps keep the codes out of spam.
-- [ ] Create a Resend API key that can only send emails.
+- [x] Buy a domain. Done: `tickmypay.com` is bought on Cloudflare Registrar. A domain bought elsewhere would have to be [managed by Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) first.
+- [ ] In Mailtrap, [add `tickmypay.com` under Domains](https://docs.mailtrap.io/email-api-smtp/setup/sending-domain) with **Add Your Domain** (needs account admin access). Fill in the sender information form once per account, then pass the compliance check, which may need a form or a manual review.
+- [ ] Copy the four CNAME records and the DMARC TXT record that Mailtrap shows into Cloudflare DNS. In Cloudflare, a CNAME's Value goes in Target and a TXT's Value goes in Content. Turn the proxy off for these records and keep the default TTL. Mailtrap checks every hour, or click **Verify DNS records**. Verification can take 15 minutes to a few hours, and up to 24 hours in rare cases.
+- [ ] Create a Mailtrap API token for sending. Follow Mailtrap's current screens for the menu and permission names, which were not confirmed.
 - [ ] Add the address to `wrangler.jsonc`, and turn off the public `workers.dev` address:
 
 ```jsonc
-"routes": [{ "pattern": "time.example.com", "custom_domain": true }],
+"routes": [{ "pattern": "time.tickmypay.com", "custom_domain": true }],
 "workers_dev": false,
-"vars": { "BETTER_AUTH_URL": "https://time.example.com" }
+"vars": { "BETTER_AUTH_URL": "https://time.tickmypay.com" }
 ```
 
-**Check:** Resend shows the domain as verified, and a test code reaches an address that is not yours, outside the spam folder.
+**Check:** Mailtrap shows `tickmypay.com` as Verified with compliance passed, and `npm run email:test -- <an address that is not yours>` delivers a test email outside the spam folder.
 
 ## 7. Deploy
 
@@ -161,7 +161,7 @@ npx wrangler deploy
 
 ```
 npx wrangler secret put BETTER_AUTH_SECRET
-npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put MAILTRAP_API_TOKEN
 ```
 
 **Check:** you can sign in on your domain, add a job and still see it after reloading.
@@ -200,9 +200,9 @@ npx wrangler d1 execute time-checker --remote --file=import.sql
 ## 10. Open it to others
 
 - [ ] Add "Delete account" and "Export my data" to the interface.
-- [ ] Publish a privacy page: what is stored, why, that Cloudflare and Resend process it, how to delete it, and how to contact you. GDPR applies to users in the EU.
+- [ ] Publish a privacy page: what is stored, why, that Cloudflare and Mailtrap process it, how to delete it, and how to contact you. GDPR applies to users in the EU.
 - [ ] Invite a few people through the list from stage 5, and fix what they run into.
-- [ ] Before removing the list, add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), a free bot check, to the email form, and a limit per email address. The built-in limit is per IP address, so a bot could otherwise use up the 100 emails a day and lock everyone out.
+- [ ] Before removing the list, add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), a free bot check, to the email form, and a limit per email address. The built-in limit is per IP address, so a bot could otherwise use up the 150 emails a day and lock everyone out.
 - [ ] Remove the invite list.
 
 **Check:** someone you did not invite can sign up, use the app, export their data and delete their account.
@@ -218,5 +218,5 @@ npx wrangler d1 export time-checker --remote --output=backup.sql
 - **Bad release:** `npx wrangler rollback` restores the previous version of the app, but not the database.
 - **Damaged data:** `npx wrangler d1 time-travel restore time-checker --timestamp=<time>` restores the whole database, for all users.
 - **Errors:** `npx wrangler tail` shows them live.
-- **Limits:** requests fail when a daily limit is reached, until midnight UTC. Resend stops sending codes when its limit is reached. Neither charges you.
+- **Limits:** requests fail when a daily limit is reached, until midnight UTC. Mailtrap's free plan rejects emails over 150 a day and 4,000 a month, so codes stop until the limit resets. Neither charges you.
 - **README:** once live, update "Run" and "Data and backup", which describe the local version.

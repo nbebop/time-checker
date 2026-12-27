@@ -29,6 +29,15 @@ Open http://localhost:3000. The app is only reachable from this computer and has
 
 Everything is stored in `data/time-checker.db`. To back it up, stop the app and copy that file. An update can upgrade this file, after which older versions of the app cannot open it.
 
+## Email
+
+The app can send email through [Mailtrap](https://mailtrap.io/) (nothing uses it yet). To try it:
+
+1. Copy `.env.example` to `.env` and set `MAILTRAP_API_TOKEN` to a Mailtrap Email Sending API token. `MAIL_FROM` is optional and defaults to `Time Checker <noreply@tickmypay.com>`.
+2. Run `npm run email:test -- someone@example.com`.
+
+The sender domain must be verified in Mailtrap first. `.env` is ignored by git, so keep the token there.
+
 ## Development
 
 - `npm run dev`: app and API with live reload at http://localhost:5173 (uses the same data file)
