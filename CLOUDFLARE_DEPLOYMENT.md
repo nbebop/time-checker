@@ -1,4 +1,4 @@
-# Deploying Time Checker on Cloudflare
+# Deploying TickMyPay on Cloudflare
 
 Status: not started. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
 
@@ -136,7 +136,7 @@ betterAuth({
 - [ ] **Send the code** with `sendEmail` in `server/email.ts`, which calls [Mailtrap's Email Sending API](https://docs.mailtrap.io/developers) inside `waitUntil`, so the response time does not reveal anything. Log failures, but never the code.
 - [ ] **Delete jobs before the account.** In `beforeDelete`, delete the user's `months` and then `jobs` in one `DB.batch()`. Without this, deletion fails but still signs the user out.
 - [ ] **Limit who can sign up for now.** Only send codes to a list of invited addresses, and give everyone else the same response.
-- [ ] **Interface:** add screens for the email and the code, a sign-out button, and a return to sign-in on a 401. Change the "Time Checker is not running" message in `web/api.ts`.
+- [ ] **Interface:** add screens for the email and the code, a sign-out button, and a return to sign-in on a 401. Change the "TickMyPay is not running" message in `web/api.ts`.
 - [ ] **Local secrets:** put `BETTER_AUTH_URL="http://localhost:5173"`, `BETTER_AUTH_SECRET` and `MAILTRAP_API_TOKEN` in `.dev.vars`. Generate the secret with:
 
 ```
