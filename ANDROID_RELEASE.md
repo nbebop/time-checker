@@ -1,4 +1,4 @@
-# Releasing Time Checker on Android
+# Releasing TickMyPay on Android
 
 Status: not started. Researched on 2026-12-25. Google's rules and fees change, so check the linked pages again before acting.
 
