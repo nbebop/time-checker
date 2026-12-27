@@ -84,10 +84,10 @@ Neither of these has started:
 
 Bug reports and ideas are welcome in the [issues](https://github.com/nbebop/time-checker/issues). For a larger change, please open an issue before you start. Before you send a pull request, run `npm test` and `npm run check`.
 
-<!-- Donations: replace DONATION_URL with the real donation page, then remove this comment's markers.
+<!-- Tips: replace TIP_URL with the real tip page, then remove this comment's markers.
 ## Support the project
 
-TickMyPay is free. If it helps you, you can [buy me a coffee](DONATION_URL).
+TickMyPay is free. If it helps you, you can [leave a tip](TIP_URL).
 -->
 
 ## License
