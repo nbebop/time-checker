@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { Hono, type Context } from 'hono'
+import { secureHeaders } from 'hono/secure-headers'
 import {
   MAX_DEDUCTIONS,
   MAX_HOURS,
@@ -114,6 +115,23 @@ function monthList(value: unknown): string[] {
 
 export function createApp(db: DatabaseSync): Hono {
   const app = new Hono()
+
+  // Other websites cannot show the app in a hidden frame and trick clicks into it.
+  app.use(
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+      xFrameOptions: 'DENY',
+      strictTransportSecurity: false, // Local, over plain HTTP.
+    }),
+  )
 
   // There is no login. These checks stop other websites open in the same browser
   // from reaching the app through DNS rebinding or cross-site form posts.
