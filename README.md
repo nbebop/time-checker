@@ -1,10 +1,10 @@
-# Time Checker
+# TickMyPay
 
 Track the hours you work for each job, see what you should be paid, and tick each amount off once it has arrived in your bank account.
 
-Time Checker is for people with several sources of hourly income, such as freelancers, teachers and shift workers. It runs on your own computer, and your data stays there.
+TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. It runs on your own computer, and your data stays there.
 
-![December 2026 in Time Checker: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
+![December 2026 in TickMyPay: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
 
 ## Features
 
@@ -61,6 +61,7 @@ The interface is built with [Svelte](https://svelte.dev/) and [Vite](https://vit
 | `server/` | The API, database and email sending |
 | `shared/` | Pay calculations used by both |
 | `test/` | The tests |
+| `homepage/` | The static homepage for tickmypay.com |
 
 ### Email
 
@@ -76,19 +77,19 @@ Git ignores `.env`, so keep the token there.
 
 Neither of these has started:
 
-- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md), with sign-in, at tickmypay.com
+- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md), with sign-in, at time.tickmypay.com
 - [An Android app](ANDROID_RELEASE.md)
 
 ## Contributing
 
 Bug reports and ideas are welcome in the [issues](https://github.com/nbebop/time-checker/issues). For a larger change, please open an issue before you start. Before you send a pull request, run `npm test` and `npm run check`.
 
-<!-- Donations: replace YOUR_NAME with the real Ko-fi name, then remove this comment's markers.
+<!-- Donations: replace DONATION_URL with the real donation page, then remove this comment's markers.
 ## Support the project
 
-Time Checker is free. If it helps you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/YOUR_NAME).
+TickMyPay is free. If it helps you, you can [buy me a coffee](DONATION_URL).
 -->
 
 ## License
 
-No license has been chosen yet.
+No license has been chosen yet. The font in `homepage/fonts/` has [its own license](homepage/fonts/LICENSE.txt).
