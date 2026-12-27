@@ -25,7 +25,7 @@ test('posts the message to the Mailtrap endpoint with a bearer token and JSON bo
   assert.deepEqual(ids, ['abc-1'])
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, MAILTRAP_SEND_URL)
-  assert.equal(MAILTRAP_SEND_URL, 'https://send.api.mailtrap.io/api/send')
+  assert.equal(MAILTRAP_SEND_URL, 'https://send.api.eu.mailtrap.io/api/send')
   assert.equal(calls[0].init.method, 'POST')
   const headers = calls[0].init.headers as Record<string, string>
   assert.equal(headers.Authorization, 'Bearer secret-token-123')

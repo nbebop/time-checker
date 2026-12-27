@@ -1,6 +1,7 @@
 /** Sends email through Mailtrap's Email Sending API with plain fetch, so it also runs in a Cloudflare Worker. */
 
-export const MAILTRAP_SEND_URL = 'https://send.api.mailtrap.io/api/send'
+// The Mailtrap account is in the EU region, so the global send.api.mailtrap.io host answers 401.
+export const MAILTRAP_SEND_URL = 'https://send.api.eu.mailtrap.io/api/send'
 const DEFAULT_TIMEOUT_MS = 10_000
 
 export type Address = { email: string; name?: string }
