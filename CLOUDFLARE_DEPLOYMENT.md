@@ -105,8 +105,7 @@ The address `time.tickmypay.com` is already in `wrangler.jsonc`, and the public 
 
 ```
 npx wrangler d1 migrations apply time-checker --remote
-npm run build
-npx wrangler deploy
+npm run deploy
 ```
 
 - [ ] Set the secrets. Generate a new `AUTH_SECRET` with the command in `.env.example`, not the local one. `ALLOWED_EMAILS` is the list of invited addresses, separated by commas:
@@ -144,7 +143,7 @@ npx wrangler d1 execute time-checker --remote --file=import.sql
 
 - [ ] Create a [Cloudflare API token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) from the "Edit Cloudflare Workers" template, for this account only. Make sure it includes D1 edit access, which migrations need.
 - [ ] Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as GitHub repository secrets.
-- [ ] Add a workflow for pushes to `main` that runs, in order: `npm ci`, `npm test`, `npm run check`, `npm run build`, the remote migrations and `npx wrangler deploy`.
+- [ ] Add a workflow for pushes to `main` that runs, in order: `npm ci`, `npm test`, `npm run check`, the remote migrations and `npm run deploy`, which also builds the app.
 - [ ] Only write migrations that the previous version of the app can still work with. They run shortly before the new version is live.
 
 **Check:** a small change merged to `main` appears online, and a failing test stops the deployment.
