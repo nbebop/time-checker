@@ -1,45 +1,93 @@
-# Time Checker
+# TickMyPay
 
-Track the hours worked per job each month, see the expected pay, and tick it off once the amount has arrived in your bank account.
+Track the hours you work for each job, see what you should be paid, and tick each amount off once it has arrived in your bank account.
 
-## Run
+TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. It runs on your own computer, and your data stays there.
 
-Needs Node.js 24 or newer.
+![December 2026 in TickMyPay: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
+
+## Features
+
+- **Monthly overview:** see the expected, checked and still open amounts for all jobs.
+- **Hours or sessions:** type the hours, or enter a number of sessions and let the app work out the hours.
+- **Deductions:** subtract costs such as room rent, as a fixed price or per hour worked, with VAT.
+- **Payment check:** tick off a job when its money arrives. You compare it with your bank account yourself; the app does not connect to your bank.
+- **Reliable history:** each month keeps its own hours and rate, so a new rate never changes past months.
+
+All amounts are in euros.
+
+## Getting started
+
+You need [Node.js](https://nodejs.org/) 24 or newer.
 
 ```
+git clone https://github.com/nbebop/time-checker.git
+cd time-checker
 npm install
 npm run build
 npm start
 ```
 
-Open http://localhost:3000. The app is only reachable from this computer and has no login. Run `npm run build` again after updating the code.
+Then open http://localhost:3000.
 
-## How it works
+The app has no login, so it only accepts connections from your own computer. Do not expose it to the internet.
 
-- Each month stores its own hours and hourly rate. Changing a job's rate does not alter months already saved.
-- Give a job "Hours per session" to enter sessions on its card. The hours then follow from the sessions. Clear the sessions to type hours instead.
-- Each month also stores its own session length.
-- Click "Deductions?" on a card to subtract costs such as rent. Each is a fixed price or a price per hour worked that month, plus VAT. The totals show the amount after deductions.
-- Deductions belong to one month and are not copied to the next. "Apply to previous months…" copies them to the earlier months you select, replacing the deductions those months had.
-- Changing the hours, rate or deductions of a month clears its bank check.
+To update, stop the app, back up your data, then run `git pull`, `npm install`, `npm run build` and `npm start`.
+
+## Good to know
+
+- To enter sessions on a job's card, first give the job a value for "Hours per session". Clear the sessions to type hours instead.
+- Changing the hours, rate or deductions of a month clears its payment check.
+- Deductions belong to one month and are not copied to the next. "Apply to previous months…" copies them to the earlier months you select and replaces the deductions those months had.
 - Jobs with saved months can be archived, but not deleted.
-- All amounts are in euros.
 
 ## Data and backup
 
-Everything is stored in `data/time-checker.db`. To back it up, stop the app and copy that file. An update can upgrade this file, after which older versions of the app cannot open it.
-
-## Email
-
-The app can send email through [Mailtrap](https://mailtrap.io/) (nothing uses it yet). To try it:
-
-1. Copy `.env.example` to `.env` and set `MAILTRAP_API_TOKEN` to a Mailtrap Email Sending API token. `MAIL_FROM` is optional and defaults to `Time Checker <noreply@tickmypay.com>`.
-2. Run `npm run email:test -- someone@example.com`.
-
-The sender domain must be verified in Mailtrap first. `.env` is ignored by git, so keep the token there.
+Everything is stored in `data/time-checker.db`, a SQLite file. To back it up, stop the app and copy that file. An update can upgrade the file, after which older versions of the app cannot open it.
 
 ## Development
 
-- `npm run dev`: app and API with live reload at http://localhost:5173 (uses the same data file)
-- `npm test`: tests
-- `npm run check`: type checks
+The interface is built with [Svelte](https://svelte.dev/) and [Vite](https://vite.dev/). The API uses [Hono](https://hono.dev/) and Node's built-in SQLite.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app and API with live reload at http://localhost:5173, using the same data file |
+| `npm test` | Runs the tests |
+| `npm run check` | Checks the types |
+
+| Folder | Contents |
+|---|---|
+| `web/` | The interface |
+| `server/` | The API, database and email sending |
+| `shared/` | Pay calculations used by both |
+| `test/` | The tests |
+| `homepage/` | The static homepage for tickmypay.com |
+
+### Email
+
+The app can send email through [Mailtrap](https://mailtrap.io/), but no feature uses it yet, so you can skip this. To try it:
+
+1. Verify a sender domain in Mailtrap.
+2. Copy `.env.example` to `.env`. Set `MAILTRAP_API_TOKEN` to your Email Sending API token, and `MAIL_FROM` to an address on your domain.
+3. Run `npm run email:test -- someone@example.com`.
+
+Git ignores `.env`, so keep the token there.
+
+## Plans
+
+Neither of these has started:
+
+- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md), with sign-in, at time.tickmypay.com
+- [An Android app](ANDROID_RELEASE.md)
+
+## Contributing
+
+Bug reports and ideas are welcome in the [issues](https://github.com/nbebop/time-checker/issues). For a larger change, please open an issue before you start. Before you send a pull request, run `npm test` and `npm run check`.
+
+## Support the project
+
+TickMyPay is free. If it helps you, you can [leave a tip on Ko-fi](https://ko-fi.com/nbebop).
+
+## License
+
+TickMyPay is available under the [MIT License](LICENSE). The font in `homepage/fonts/` has [its own license](homepage/fonts/LICENSE.txt).
