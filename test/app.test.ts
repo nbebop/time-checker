@@ -243,6 +243,13 @@ test('rejects foreign hosts and non-JSON writes', async () => {
   assert.equal((await send('POST', '/api/jobs', acme, { 'content-type': 'text/plain' })).status, 415)
 })
 
+test('other websites cannot show the app in a frame', async () => {
+  const { send } = setup()
+  const { headers } = await send('GET', '/api/months/2026-12')
+  assert.equal(headers.get('x-frame-options'), 'DENY')
+  assert.match(headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+})
+
 test('data survives reopening the file', () => {
   const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
   try {
