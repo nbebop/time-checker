@@ -1,6 +1,6 @@
 # Deploying TickMyPay on Cloudflare
 
-Status: the homepage is online, and the code for the app is ready (stages 2, 4 and 5). Nothing of the app is deployed yet. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
+Status: stages 1 to 7 are done. The app runs at time.tickmypay.com since 2026-12-28, for invited addresses only. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
 
 ## Summary
 
@@ -101,20 +101,22 @@ The address `time.tickmypay.com` is already in `wrangler.jsonc`, and the public 
 
 ## 7. Deploy
 
-- [ ] Create the tables, then deploy:
+- [x] Create the tables, then deploy:
 
 ```
 npx wrangler d1 migrations apply time-checker --remote
 npm run deploy
 ```
 
-- [ ] Set the secrets. Generate a new `AUTH_SECRET` with the command in `.env.example`, not the local one. `ALLOWED_EMAILS` is the list of invited addresses, separated by commas:
+- [x] Set the secrets. The first command generates a new `AUTH_SECRET`, different from the local one. `ALLOWED_EMAILS` is the list of invited addresses, separated by commas:
 
 ```
-npx wrangler secret put AUTH_SECRET
+openssl rand -base64 32 | npx wrangler secret put AUTH_SECRET
 npx wrangler secret put ALLOWED_EMAILS
 npx wrangler secret put MAILTRAP_API_TOKEN
 ```
+
+The last two ask for the value. Git Bash on Windows does not show the question, so use PowerShell there, or pipe the value in like the first command. If a command warns that no value was provided, the secret is now empty: set it again. With an empty `AUTH_SECRET`, every sign-in fails with a server error.
 
 **Check:** you can sign in on your domain, add a job and still see it after reloading. In the Worker's metrics in the Cloudflare dashboard, the CPU time stays well below 10 ms.
 

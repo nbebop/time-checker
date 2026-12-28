@@ -2,7 +2,7 @@
 
 Track the hours you work for each job, see what you should be paid, and tick each amount off once it has arrived in your bank account.
 
-TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. It is moving online, with sign-in by email. Until then you can run it on your own computer.
+TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. The online version is open to invited people only for now, but you can run TickMyPay on your own computer.
 
 ![December 2026 in TickMyPay: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
 
@@ -89,7 +89,7 @@ Git ignores `.env`, so keep the token there. The app uses Mailtrap's EU server, 
 
 ## Plans
 
-- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md) at time.tickmypay.com. The code is ready, but it is not online yet.
+- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md) at time.tickmypay.com. It is online for invited people, and not open to everyone yet.
 - [An Android app](ANDROID_RELEASE.md). This has not started.
 
 ## Contributing
