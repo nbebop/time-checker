@@ -9,7 +9,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new Error('Time Checker is not running. Start it, then try again.')
+    throw new Error('TickMyPay is not running. Start it, then try again.')
   }
   if (!response.ok) {
     const { error } = await response.json().catch(() => ({ error: null }))

@@ -1,7 +1,7 @@
 // Sends one test email: npm run email:test -- someone@example.com
 import { parseSender, sendEmail } from './email.ts'
 
-const DEFAULT_FROM = 'Time Checker <noreply@tickmypay.com>'
+const DEFAULT_FROM = 'TickMyPay <noreply@tickmypay.com>'
 
 const to = process.argv[2]?.trim()
 if (!to || !to.includes('@')) {
@@ -22,8 +22,8 @@ try {
     { apiToken, from },
     {
       to,
-      subject: 'Time Checker test email',
-      text: 'This is a test email from Time Checker. If you can read it, Mailtrap sending works.',
+      subject: 'TickMyPay test email',
+      text: 'This is a test email from TickMyPay. If you can read it, Mailtrap sending works.',
       category: 'test',
     },
   )

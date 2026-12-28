@@ -17,7 +17,7 @@ export function openDb(path: string): DatabaseSync {
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (version > SCHEMA_VERSION) {
     db.close()
-    throw new Error(`${path} was created by a newer version of Time Checker.`)
+    throw new Error(`${path} was created by a newer version of TickMyPay.`)
   }
   if (version < 1) {
     db.exec(`

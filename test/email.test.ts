@@ -4,7 +4,7 @@ import { MAILTRAP_SEND_URL, parseSender, sendEmail, type MailtrapConfig } from '
 
 const config: MailtrapConfig = {
   apiToken: 'secret-token-123',
-  from: { email: 'noreply@tickmypay.com', name: 'Time Checker' },
+  from: { email: 'noreply@tickmypay.com', name: 'TickMyPay' },
 }
 const message = { to: 'someone@example.com', subject: 'Hello', text: 'Body text 42' }
 
@@ -25,14 +25,14 @@ test('posts the message to the Mailtrap endpoint with a bearer token and JSON bo
   assert.deepEqual(ids, ['abc-1'])
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, MAILTRAP_SEND_URL)
-  assert.equal(MAILTRAP_SEND_URL, 'https://send.api.mailtrap.io/api/send')
+  assert.equal(MAILTRAP_SEND_URL, 'https://send.api.eu.mailtrap.io/api/send')
   assert.equal(calls[0].init.method, 'POST')
   const headers = calls[0].init.headers as Record<string, string>
   assert.equal(headers.Authorization, 'Bearer secret-token-123')
   assert.equal(headers['Content-Type'], 'application/json')
   assert.ok(calls[0].init.signal, 'a timeout signal is set')
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
-    from: { email: 'noreply@tickmypay.com', name: 'Time Checker' },
+    from: { email: 'noreply@tickmypay.com', name: 'TickMyPay' },
     to: [{ email: 'someone@example.com' }],
     subject: 'Hello',
     text: 'Body text 42',
@@ -110,11 +110,11 @@ test('refuses to send without a token or a valid recipient, and makes no request
 })
 
 test('parses the sender with and without a display name', () => {
-  assert.deepEqual(parseSender('Time Checker <noreply@tickmypay.com>'), {
-    name: 'Time Checker',
+  assert.deepEqual(parseSender('TickMyPay <noreply@tickmypay.com>'), {
+    name: 'TickMyPay',
     email: 'noreply@tickmypay.com',
   })
   assert.deepEqual(parseSender('  <noreply@tickmypay.com> '), { email: 'noreply@tickmypay.com' })
   assert.deepEqual(parseSender('noreply@tickmypay.com'), { email: 'noreply@tickmypay.com' })
-  assert.throws(() => parseSender('Time Checker'), /Sender must be an address/)
+  assert.throws(() => parseSender('TickMyPay'), /Sender must be an address/)
 })
