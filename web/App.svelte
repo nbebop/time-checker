@@ -6,6 +6,9 @@
   import JobCard from './JobCard.svelte'
   import JobDialog from './JobDialog.svelte'
 
+  type Props = { email: string; onsignedout: (message: string) => void }
+  let { email, onsignedout }: Props = $props()
+
   let month = $state(currentMonth())
   let jobs = $state<Job[]>([])
   let loadedMonth = $state<string | null>(null)
@@ -67,6 +70,21 @@
   // A card can be gone by the time its save fails, so the message must appear here.
   function reportLostSave(job: Job, forMonth: string, message: string) {
     error = `${job.name}, ${formatMonth(forMonth)} was not saved. ${message}`
+  }
+
+  async function leave(action: () => Promise<void>, message: string) {
+    try {
+      await action()
+      onsignedout(message)
+    } catch (cause) {
+      error = (cause as Error).message
+      scrollTo({ top: 0 })
+    }
+  }
+
+  function deleteAccount() {
+    const question = `Delete the account ${email}, with all its jobs and months? This cannot be undone.`
+    if (confirm(question)) void leave(api.deleteAccount, 'Your account and all its data are deleted.')
   }
 
   void load()
@@ -140,6 +158,12 @@
     {/if}
   {/if}
 </main>
+
+<footer>
+  <span>{email}</span>
+  <button class="quiet" onclick={() => leave(api.signOut, '')}>Sign out</button>
+  <button class="quiet danger" onclick={deleteAccount}>Delete account</button>
+</footer>
 
 {#if dialog}
   <JobDialog job={dialog.job} onclose={() => (dialog = null)} onchanged={load} />

@@ -1,5 +1,13 @@
 import type { Entry, Job, JobInput, MonthInput, SavedMonth } from '../shared/money.ts'
 
+export type Account = { email: string }
+
+/** Set by the page that shows the sign-in form. Called when the session has ended. */
+let onSignedOut = (_message: string) => {}
+export function whenSignedOut(callback: (message: string) => void): void {
+  onSignedOut = callback
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response
   try {
@@ -9,7 +17,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new Error('TickMyPay is not running. Start it, then try again.')
+    throw new Error('Could not reach TickMyPay. Check your internet connection, then try again.')
+  }
+  if (response.status === 401) {
+    onSignedOut(method === 'GET' ? '' : 'You were signed out, so your last change was not saved.')
+    throw new Error('Sign in to continue.')
   }
   if (!response.ok) {
     const { error } = await response.json().catch(() => ({ error: null }))
@@ -18,6 +30,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return response.status === 204 ? (undefined as T) : response.json()
 }
 
+export const requestCode = (email: string) => request<void>('POST', '/auth/code', { email })
+export const signIn = (email: string, code: string) => request<Account>('POST', '/auth/session', { email, code })
+export const signOut = () => request<void>('DELETE', '/auth/session')
+export const getAccount = () => request<Account>('GET', '/account')
+export const deleteAccount = () => request<void>('DELETE', '/account')
 export const listJobs = (month: string) => request<Job[]>('GET', `/months/${month}`)
 export const createJob = (job: JobInput) => request<{ id: number }>('POST', '/jobs', job)
 export const updateJob = (id: number, job: JobInput) => request<void>('PUT', `/jobs/${id}`, job)

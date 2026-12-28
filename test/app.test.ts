@@ -1,26 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { createApp } from '../server/app.ts'
-import { createJob, listJobs, openDb } from '../server/db.ts'
-import { amountCents, deductionCents, parseHundredths, payoutCents, sessionHours, type Job } from '../shared/money.ts'
+import { MAX_JOBS, MAX_SAVED_MONTHS } from '../server/db.ts'
+import { amountCents, deductionCents, parseHundredths, payoutCents, sessionHours } from '../shared/money.ts'
+import { ANN, db, setup as setupApp } from './helpers.ts'
 
 const acme = { code: 'ACME', name: 'Acme', description: 'Support', rateCents: 3000, sessionLength: null }
 
-function setup() {
-  const app = createApp(openDb(':memory:'))
-  const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
-    app.request(path, {
-      method,
-      headers: { host: 'localhost:3000', 'content-type': 'application/json', ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  const jobs = async (month: string) => (await (await send('GET', `/api/months/${month}`)).json()) as Job[]
-  return { send, jobs }
-}
+/** One signed-in user without jobs. */
+const setup = async () => (await setupApp()).as(ANN)
 
 test('parses decimal points and commas, and rejects ambiguous input', () => {
   assert.equal(parseHundredths('42.5'), 4250)
@@ -36,7 +23,7 @@ test('rounds the amount once to the nearest cent', () => {
 })
 
 test('months keep their own rate and are independent', async () => {
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   assert.equal((await send('POST', '/api/jobs', acme)).status, 201)
   await send('PUT', '/api/jobs/1/months/2026-11', { hours: 4250, rateCents: 3000, deductions: [] })
   assert.equal((await send('PUT', '/api/jobs/1', { ...acme, rateCents: 4000 })).status, 204)
@@ -55,7 +42,7 @@ test('months keep their own rate and are independent', async () => {
 })
 
 test('the check needs hours, survives an identical save and clears on any change', async () => {
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   await send('POST', '/api/jobs', acme)
   const month = '/api/jobs/1/months/2026-12'
   const check = () => send('PUT', `${month}/check`, { checked: true })
@@ -78,7 +65,7 @@ test('the check needs hours, survives an identical save and clears on any change
 
 test('sessions set the hours, and each month keeps its session length', async () => {
   assert.equal(sessionHours(333, 75), 250) // 2.4975
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   await send('POST', '/api/jobs', { ...acme, sessionLength: 150 })
   const month = '/api/jobs/1/months/2026-12'
   const entry = async () => (await jobs('2026-12'))[0].entry
@@ -110,7 +97,7 @@ test('deductions are fixed or hourly, include VAT and reduce the payout', () => 
 })
 
 test('deductions are saved per month, and changing them clears the check', async () => {
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   await send('POST', '/api/jobs', acme)
   const month = '/api/jobs/1/months/2026-12'
   const entry = async () => (await jobs('2026-12'))[0].entry
@@ -140,7 +127,7 @@ test('deductions are saved per month, and changing them clears the check', async
 })
 
 test('deductions can be applied to selected previous months', async () => {
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   await send('POST', '/api/jobs', acme)
   await send('POST', '/api/jobs', { ...acme, code: 'OTHER', name: 'Other' })
   const save = (id: number, month: string, deductions: unknown[]) =>
@@ -181,7 +168,7 @@ test('deductions can be applied to selected previous months', async () => {
 })
 
 test('jobs with history are archived, not deleted', async () => {
-  const { send, jobs } = setup()
+  const { send, jobs } = await setup()
   await send('POST', '/api/jobs', acme)
   await send('POST', '/api/jobs', { ...acme, code: 'TEMP', name: 'Temp' })
   await send('PUT', '/api/jobs/1/months/2026-11', { hours: 100, rateCents: 3000, deductions: [] })
@@ -201,7 +188,7 @@ test('jobs with history are archived, not deleted', async () => {
 })
 
 test('IDs are unique regardless of case', async () => {
-  const { send } = setup()
+  const { send } = await setup()
   await send('POST', '/api/jobs', acme)
   await send('POST', '/api/jobs', { ...acme, code: 'OTHER' })
   assert.equal((await send('POST', '/api/jobs', { ...acme, code: 'acme' })).status, 409)
@@ -210,7 +197,7 @@ test('IDs are unique regardless of case', async () => {
 })
 
 test('rejects invalid input', async () => {
-  const { send } = setup()
+  const { send } = await setup()
   await send('POST', '/api/jobs', acme)
   const cases: [string, string, unknown][] = [
     ['POST', '/api/jobs', { ...acme, name: '  ' }],
@@ -236,102 +223,28 @@ test('rejects invalid input', async () => {
   assert.equal((await send('PUT', '/api/jobs/9/months/2026-12', { hours: 1, rateCents: 1, deductions: [] })).status, 404)
 })
 
-test('rejects foreign hosts and non-JSON writes', async () => {
-  const { send } = setup()
-  assert.equal((await send('GET', '/api/months/2026-12', undefined, { host: 'evil.example:3000' })).status, 403)
-  assert.equal((await send('GET', '/api/months/2026-12', undefined, { host: '127.0.0.1:3000' })).status, 200)
-  assert.equal((await send('POST', '/api/jobs', acme, { 'content-type': 'text/plain' })).status, 415)
-})
+test('one user cannot fill the database', async () => {
+  const { send } = await setup()
+  await send('POST', '/api/jobs', acme)
+  await db
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+       INSERT INTO jobs (user_id, code, name, description, rate_cents) SELECT user_id, i, 'Job', '', 1 FROM n, jobs`,
+    )
+    .bind(MAX_JOBS)
+    .run()
+  assert.equal((await send('POST', '/api/jobs', { ...acme, code: 'MORE' })).status, 409)
 
-test('other websites cannot show the app in a frame', async () => {
-  const { send } = setup()
-  const { headers } = await send('GET', '/api/months/2026-12')
-  assert.equal(headers.get('x-frame-options'), 'DENY')
-  assert.match(headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
-})
-
-test('data survives reopening the file', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
-  try {
-    const path = join(dir, 'nested', 'test.db')
-    const first = openDb(path)
-    createJob(first, acme)
-    first.close()
-    const second = openDb(path)
-    assert.equal(listJobs(second, '2026-12')[0].code, 'ACME')
-    second.close()
-  } finally {
-    rmSync(dir, { recursive: true })
-  }
-})
-
-test('a version 1 file is upgraded with its data', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
-  try {
-    const path = join(dir, 'test.db')
-    const old = new DatabaseSync(path)
-    old.exec(`
-      CREATE TABLE jobs (
-        id INTEGER PRIMARY KEY,
-        code TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL,
-        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
-        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
-      ) STRICT;
-      CREATE TABLE months (
-        job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE RESTRICT,
-        month TEXT NOT NULL,
-        hours_hundredths INTEGER NOT NULL CHECK (hours_hundredths >= 0),
-        rate_cents INTEGER NOT NULL CHECK (rate_cents >= 0),
-        checked_at TEXT,
-        PRIMARY KEY (job_id, month)
-      ) STRICT;
-      INSERT INTO jobs VALUES (1, 'ACME', 'Acme', '', 3000, 0);
-      INSERT INTO months VALUES (1, '2026-12', 4250, 3000, '2026-12-24T00:00:00.000Z');
-      PRAGMA user_version = 1;
-    `)
-    old.close()
-    const db = openDb(path)
-    const [job] = listJobs(db, '2026-12')
-    assert.equal(job.sessionLength, null)
-    assert.deepEqual(job.entry, {
-      hours: 4250,
-      sessions: null,
-      sessionLength: null,
-      rateCents: 3000,
-      deductions: [],
-      checked: true,
-    })
-    db.close()
-  } finally {
-    rmSync(dir, { recursive: true })
-  }
-})
-
-test('a version 2 file is upgraded with its data', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'time-checker-'))
-  try {
-    const path = join(dir, 'test.db')
-    const old = openDb(path)
-    createJob(old, acme)
-    old.exec(`
-      ALTER TABLE months DROP COLUMN deductions;
-      INSERT INTO months VALUES (1, '2026-12', 600, 3000, '2026-12-24T00:00:00.000Z', 400, 150);
-      PRAGMA user_version = 2;
-    `)
-    old.close()
-    const db = openDb(path)
-    assert.deepEqual(listJobs(db, '2026-12')[0].entry, {
-      hours: 600,
-      sessions: 400,
-      sessionLength: 150,
-      rateCents: 3000,
-      deductions: [],
-      checked: true,
-    })
-    db.close()
-  } finally {
-    rmSync(dir, { recursive: true })
-  }
+  await db
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+       INSERT INTO months (job_id, month, hours_hundredths, rate_cents) SELECT 1, i, 1, 1 FROM n`,
+    )
+    .bind(MAX_SAVED_MONTHS - 1)
+    .run()
+  const save = (month: string) => send('PUT', `/api/jobs/1/months/${month}`, { hours: 1, rateCents: 1, deductions: [] })
+  assert.equal((await save('2026-11')).status, 200)
+  assert.equal((await save('2026-12')).status, 409)
+  assert.equal((await save('2026-11')).status, 200) // Saved months can still change.
+  assert.equal((await send('POST', '/api/jobs', { ...acme, description: 'x'.repeat(33 * 1024) })).status, 413)
 })

@@ -1,12 +1,12 @@
 # Deploying TickMyPay on Cloudflare
 
-Status: not started. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
+Status: the homepage is online, and the code for the app is ready (stages 2, 4 and 5). Nothing of the app is deployed yet. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
 
 ## Summary
 
 - Cloudflare Workers serves the interface and the API. D1, Cloudflare's hosted SQLite, stores the data.
 - Users sign up and sign in with a code sent by email. There are no passwords, because hashing them safely is unlikely to fit the free plan's 10 ms of CPU time per request.
-- Better Auth handles sign-in inside the app, and Mailtrap sends the emails. Nothing needs a container.
+- The app handles sign-in itself, in `server/auth.ts`, and Mailtrap sends the emails. Nothing needs a container.
 - Everything fits a free plan except the domain, roughly €10 a year.
 - The online version replaces the local one. Keeping both would mean maintaining two storage versions.
 
@@ -41,26 +41,21 @@ npx wrangler deploy --name tickmypay-homepage --assets homepage --compatibility-
 
 - [ ] Create a [Cloudflare account](https://dash.cloudflare.com/sign-up) on the free plan, and turn on two-factor authentication.
 - [ ] Create a [Mailtrap account](https://mailtrap.io/). Mailtrap [only sends from verified domains](https://docs.mailtrap.io/email-api-smtp/setup/sending-domain). Its Demo domain is limited to your account's own address, but whether the API accepts it is unconfirmed. Stage 6 sets up `tickmypay.com`, which is needed before codes can reach other people.
-- [ ] Install the tools and sign in:
-
-```
-npm install better-auth
-npm install -D wrangler @cloudflare/vite-plugin
-npx wrangler login
-```
+- [ ] Run `npm install`, then `npx wrangler login`.
 
 **Check:** `npx wrangler whoami` shows your account.
 
 ## 2. Test the CPU limit first
 
-This is the main risk, and only a real deployment can answer it. Use a throwaway branch.
+Done on 2026-12-28, with 40 sign-ins for each setup on a real deployment. Cloudflare measured these times per request:
 
-- [ ] Create a small Worker with only Better Auth, a test D1 database and the [email code plugin](https://better-auth.com/docs/plugins/email-otp).
-- [ ] Deploy it, then request a code, sign in and load the session about 20 times.
-- [ ] In the Cloudflare dashboard, open the Worker's [Metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) and look at CPU time and "Exceeded CPU limit" errors.
-- [ ] Delete the test Worker and database.
+| Setup | Median | Slowest | Over 10 ms |
+|---|---|---|---|
+| Better Auth, created per request | 13 ms | 51 ms | 77 of 102 |
+| Better Auth, created once | 9 ms | 51 ms | 27 of 93 |
+| Sign-in written for this app | 2 ms | 5 ms | 0 of 63 |
 
-**Check:** P99 CPU time is comfortably below 10 ms, with no CPU limit errors. If not, stop and choose between the [$5/month Workers plan](https://developers.cloudflare.com/workers/platform/pricing/) and running the app on a server.
+So the app has its own small sign-in. Cloudflare stopped none of the requests, but it [may stop a Worker that goes over the limit consistently](https://developers.cloudflare.com/workers/platform/limits/). If sign-in later needs more, such as passkeys or Google accounts, compare Better Auth on the [$5/month Workers plan](https://developers.cloudflare.com/workers/platform/pricing/) first.
 
 ## 3. Create the database
 
@@ -70,102 +65,37 @@ This is the main risk, and only a real deployment can answer it. Use a throwaway
 npx wrangler d1 create time-checker --jurisdiction=eu
 ```
 
-- [ ] Add `wrangler.jsonc`, using the database ID that command prints:
+- [ ] Put the database ID that command prints in `wrangler.jsonc`, in place of `REPLACE_WITH_DATABASE_ID`. It is not a secret, so commit it.
 
-```jsonc
-{
-  "name": "time-checker",
-  "main": "server/index.ts",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
-  "assets": {
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    { "binding": "DB", "database_name": "time-checker", "database_id": "<database ID>" }
-  ]
-}
-```
-
-- [ ] Add `.wrangler/`, `.dev.vars*` and `.env*` to `.gitignore`.
-- [ ] Write the Better Auth configuration from stage 5, then generate its tables. The command cannot reach D1, so give it a small config file that passes an in-memory `node:sqlite` database instead:
-
-```
-npx auth@latest generate --config <config file> --output migrations/0001_auth.sql
-```
-
-- [ ] Write `migrations/0002_jobs.sql` with the final `jobs` and `months` tables from `server/db.ts`, with two changes to `jobs`:
-  - Add `user_id TEXT NOT NULL REFERENCES user (id) ON DELETE RESTRICT`.
-  - Replace the unique `code` with `UNIQUE (user_id, code)`, so two users can use the same ID. Keep `COLLATE NOCASE`.
-- [ ] Leave out `BEGIN`, `COMMIT` and `PRAGMA user_version`. D1 [rejects transaction statements](https://developers.cloudflare.com/d1/sql-api/sql-statements/), and Wrangler tracks which migrations ran.
-
-**Check:** `npx wrangler d1 migrations apply time-checker --local` succeeds.
+**Check:** `npx wrangler d1 info time-checker` shows the database.
 
 ## 4. Move the code to D1
 
-- [ ] **`server/db.ts`:** remove `openDb` and make every function async, using `prepare().bind()` with `first()`, `all()` or `run()`. Things that differ from `node:sqlite`:
-  - `result.changes` becomes `result.meta.changes`, and `lastInsertRowid` becomes `meta.last_row_id`.
-  - [Named parameters are not supported](https://developers.cloudflare.com/d1/worker-api/prepared-statements/). `copyDeductions` uses them, so change it to `?1`, `?2`, `?3`.
-  - The duplicate ID error now reads `UNIQUE constraint failed: jobs.user_id, jobs.code`. Update `explainDuplicate` to match.
-- [ ] **Separate the users:** give every function a `userId` and use it in every query. Queries on `months` must check that the job belongs to that user. Someone else's job answers 404, like a missing one.
-- [ ] **Limit what one user can store:** cap the jobs per user, and the request size with Hono's `bodyLimit`. Otherwise one account can use up the free database for everyone.
-- [ ] **`server/index.ts`:** export the Hono app instead of starting a Node server.
-- [ ] **`vite.config.ts`:** replace the custom `api` plugin with [`@cloudflare/vite-plugin`](https://developers.cloudflare.com/workers/vite-plugin/). Vite's root is `web`, so point the plugin at `wrangler.jsonc` explicitly. `npm run dev` then uses a local D1.
-- [ ] **`package.json`:** remove the `start` script and `@hono/node-server`.
-- [ ] **Tests:** run them against a local D1 through Wrangler's `getPlatformProxy()`. Drop the three that cover opening and upgrading a database file.
+Done. `migrations/` holds the tables, and `server/db.ts` the queries. When changing them:
 
-**Check:** `npm test`, `npm run check` and `npx wrangler deploy --dry-run` (after `npm run build`) pass.
+- Every function in `server/db.ts` takes the ID of the signed-in user, and every query filters by it. Someone else's job answers 404, like a missing one. `test/auth.test.ts` checks this on every route, so add new routes to its list.
+- Migrations cannot contain `BEGIN`, `COMMIT` or `PRAGMA user_version`. D1 [rejects transaction statements](https://developers.cloudflare.com/d1/sql-api/sql-statements/), and Wrangler tracks which migrations ran.
+- `MAX_JOBS`, `MAX_SAVED_MONTHS` and the request size limit keep one account from using up the free database for everyone.
+- The Vite plugin stays on version 1. Version 2 no longer reads `wrangler.jsonc`, and needs Cloudflare's new `cf` tool instead.
 
 ## 5. Add sign-in
 
-- [ ] **Configure Better Auth**, creating it per request because the database arrives with the request:
+Done, in `server/auth.ts` and the first routes of `server/app.ts`:
 
-```ts
-betterAuth({
-  database: env.DB,
-  baseURL: env.BETTER_AUTH_URL,
-  secret: env.BETTER_AUTH_SECRET,
-  rateLimit: { enabled: true, storage: 'database' },
-  advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
-  user: { deleteUser: { enabled: true, beforeDelete: /* see below */ } },
-  plugins: [emailOTP({ storeOTP: 'hashed', sendVerificationOTP: /* call sendEmail in server/email.ts */ })],
-})
-```
-
-- [ ] **Mount it** at `/api/auth/*`, before the final `/api/*` route that answers 404.
-- [ ] **Require a session** on every other `/api/*` route. Answer 401 without one, and take `userId` only from the session, never from the request.
-- [ ] **Replace the localhost check** in `server/app.ts`: writes must come from the app's own origin. Keep the JSON content type check.
-- [ ] **Security headers:** `secureHeaders` in `server/app.ts` will only cover `/api/*`, because Cloudflare serves the interface without running the Worker. Add the same headers in `web/public/_headers`, and turn on `Strict-Transport-Security` in both.
-- [ ] **Keep personal data out of the logs:** no email addresses, codes, request bodies or amounts.
-- [ ] **Send the code** with `sendEmail` in `server/email.ts`, which calls [Mailtrap's Email Sending API](https://docs.mailtrap.io/developers) inside `waitUntil`, so the response time does not reveal anything. Log failures, but never the code.
-- [ ] **Delete jobs before the account.** In `beforeDelete`, delete the user's `months` and then `jobs` in one `DB.batch()`. Without this, deletion fails but still signs the user out.
-- [ ] **Limit who can sign up for now.** Only send codes to a list of invited addresses, and give everyone else the same response.
-- [ ] **Interface:** add screens for the email and the code, a sign-out button, and a return to sign-in on a 401. Change the "TickMyPay is not running" message in `web/api.ts`.
-- [ ] **Local secrets:** put `BETTER_AUTH_URL="http://localhost:5173"`, `BETTER_AUTH_SECRET` and `MAILTRAP_API_TOKEN` in `.dev.vars`. Generate the secret with:
-
-```
-node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-```
-
-- [ ] **Tests:** every data route answers 401 without a session, and user A cannot read or change user B's jobs on any route. Also cover the same ID used by two users, and deleting an account that has saved months.
-
-**Check:** the tests pass, and you can sign in locally with a code sent to your own address.
+- **Codes** have six digits, work once, and stop working after 10 minutes or 3 wrong attempts. A new code replaces the earlier one.
+- **Sessions** last 30 days. The cookie cannot be read by scripts or sent by other websites.
+- **Limits:** 10 codes a day per email address, and 20 codes and 30 sign-in attempts an hour per network. Someone who knows an invited address can use up its 10 codes, which keeps that person from signing in again that day. Existing sessions keep working.
+- **Hashes:** the database only stores codes, session tokens and counted addresses as hashes keyed with `AUTH_SECRET`.
+- **Invitations:** only the addresses in `ALLOWED_EMAILS` get a code. Everyone else sees the same answer.
+- **Logs** contain no email addresses, codes, request bodies or amounts. Keep it that way.
+- **Security headers** are set twice, because Cloudflare serves the interface without running the Worker: in `server/app.ts` for `/api/*`, and in `web/public/_headers` for the rest.
 
 ## 6. Set up the domain and email
 
 - [x] Buy a domain. Done: `tickmypay.com` is bought on Cloudflare Registrar. A domain bought elsewhere would have to be [managed by Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) first.
-- [ ] In Mailtrap, [add `tickmypay.com` under Domains](https://docs.mailtrap.io/email-api-smtp/setup/sending-domain) with **Add Your Domain** (needs account admin access). Fill in the sender information form once per account, then pass the compliance check, which may need a form or a manual review.
-- [ ] Copy the four CNAME records and the DMARC TXT record that Mailtrap shows into Cloudflare DNS. In Cloudflare, a CNAME's Value goes in Target and a TXT's Value goes in Content. Turn the proxy off for these records and keep the default TTL. Mailtrap checks every hour, or click **Verify DNS records**. Verification can take 15 minutes to a few hours, and up to 24 hours in rare cases.
-- [ ] Create a Mailtrap API token for sending. Follow Mailtrap's current screens for the menu and permission names, which were not confirmed.
-- [ ] Add the address to `wrangler.jsonc`, and turn off the public `workers.dev` address:
+- [x] Verify `tickmypay.com` in Mailtrap and create an API token. Done: a test email arrived on 2026-12-27.
 
-```jsonc
-"routes": [{ "pattern": "time.tickmypay.com", "custom_domain": true }],
-"workers_dev": false,
-"vars": { "BETTER_AUTH_URL": "https://time.tickmypay.com" }
-```
+The address `time.tickmypay.com` is already in `wrangler.jsonc`, and the public `workers.dev` address is off.
 
 **Check:** Mailtrap shows `tickmypay.com` as Verified with compliance passed, and `npm run email:test -- <an address that is not yours>` delivers a test email outside the spam folder.
 
@@ -179,30 +109,30 @@ npm run build
 npx wrangler deploy
 ```
 
-- [ ] Set the secrets. Use a new `BETTER_AUTH_SECRET`, not the local one:
+- [ ] Set the secrets. Generate a new `AUTH_SECRET` with the command in `.env.example`, not the local one. `ALLOWED_EMAILS` is the list of invited addresses, separated by commas:
 
 ```
-npx wrangler secret put BETTER_AUTH_SECRET
+npx wrangler secret put AUTH_SECRET
+npx wrangler secret put ALLOWED_EMAILS
 npx wrangler secret put MAILTRAP_API_TOKEN
 ```
 
-**Check:** you can sign in on your domain, add a job and still see it after reloading.
+**Check:** you can sign in on your domain, add a job and still see it after reloading. In the Worker's metrics in the Cloudflare dashboard, the CPU time stays well below 10 ms.
 
 ## 8. Bring over your existing data
 
-Do this before inviting anyone, while the online tables are empty, so the job numbers can stay the same.
-
-- [ ] Stop the local app and copy `data/time-checker.db`. Work only on the copy. Open it once with the last local version, so it has the latest format.
-- [ ] Sign in online once, delete any test jobs, then look up your user ID:
-
-```
-npx wrangler d1 execute time-checker --remote --command "SELECT id, email FROM user"
-```
-
-- [ ] Write a small script that reads the copy and writes `INSERT` statements to `import.sql`: first `jobs` with your user ID, then `months`. Escape quotes in text by doubling them.
-- [ ] Try the file with `--local` first, against a local user with the same ID. Then import it:
+- [ ] Stop the local app and copy `data/time-checker.db`. Work only on the copy. If it is old, open it once with the last local version, so it has the latest format.
+- [ ] Sign in online once, which creates your account. Delete any test jobs, because an import with a job ID that already exists fails.
+- [ ] Turn the copy into SQL for your account. This writes `import.sql`:
 
 ```
+npm run data:export -- <the copy> <your email address>
+```
+
+- [ ] Try the file locally first, after signing in to `npm run dev` with the same address. Then import it:
+
+```
+npx wrangler d1 execute time-checker --local --file=import.sql
 npx wrangler d1 execute time-checker --remote --file=import.sql
 ```
 
@@ -221,11 +151,11 @@ npx wrangler d1 execute time-checker --remote --file=import.sql
 
 ## 10. Open it to others
 
-- [ ] Add "Delete account" and "Export my data" to the interface.
+- [ ] Add "Export my data" to the interface. "Delete account" is already there.
 - [ ] Publish a privacy page: what is stored, why, that Cloudflare and Mailtrap process it, how to delete it, and how to contact you. GDPR applies to users in the EU.
-- [ ] Invite a few people through the list from stage 5, and fix what they run into.
-- [ ] Before removing the list, add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), a free bot check, to the email form, and a limit per email address. The built-in limit is per IP address, so a bot could otherwise use up the 150 emails a day and lock everyone out.
-- [ ] Remove the invite list.
+- [ ] Invite a few people by setting `ALLOWED_EMAILS` again with their addresses added, and fix what they run into.
+- [ ] Before removing the list, add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), a free bot check, to the email form. The limits from stage 5 do not stop a bot with many networks and addresses, which could use up the 150 emails a day and lock everyone out.
+- [ ] Remove the invite list, which is `isInvited` in `server/app.ts`.
 
 **Check:** someone you did not invite can sign up, use the app, export their data and delete their account.
 
@@ -241,4 +171,5 @@ npx wrangler d1 export time-checker --remote --output=backup.sql
 - **Damaged data:** `npx wrangler d1 time-travel restore time-checker --timestamp=<time>` restores the whole database, for all users.
 - **Errors:** `npx wrangler tail` shows them live.
 - **Limits:** requests fail when a daily limit is reached, until midnight UTC. Mailtrap's free plan rejects emails over 150 a day and 4,000 a month, so codes stop until the limit resets. Neither charges you.
-- **README:** once live, update "Run" and "Data and backup", which describe the local version.
+- **Everyone signed out:** setting a new `AUTH_SECRET` ends all sessions, which helps if a secret has leaked.
+- **README:** once live, link to the app at the top, and describe running it yourself as the second option.

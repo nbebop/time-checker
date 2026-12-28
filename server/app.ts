@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { D1Database } from '@cloudflare/workers-types'
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { secureHeaders } from 'hono/secure-headers'
 import {
   MAX_DEDUCTIONS,
@@ -12,11 +13,23 @@ import {
   type Entry,
   type JobInput,
 } from '../shared/money.ts'
+import * as auth from './auth.ts'
 import * as store from './db.ts'
+
+export type Env = {
+  DB: D1Database
+  /** At least 32 random characters. Changing it signs everyone out. */
+  AUTH_SECRET?: string
+  /** The addresses that can sign in, separated by commas. */
+  ALLOWED_EMAILS?: string
+  MAILTRAP_API_TOKEN?: string
+  MAIL_FROM?: string
+}
+export type AppOptions = { sendCode: (env: Env, email: string, code: string) => Promise<void> }
 
 class InputError extends Error {}
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1'])
+const MAX_BODY_BYTES = 32 * 1024
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -113,10 +126,19 @@ function monthList(value: unknown): string[] {
   return value.map(month)
 }
 
-export function createApp(db: DatabaseSync): Hono {
-  const app = new Hono()
+function isInvited(env: Env, email: string): boolean {
+  return (env.ALLOWED_EMAILS ?? '').split(',').some((invited) => auth.parseEmail(invited) === email)
+}
 
-  // Other websites cannot show the app in a hidden frame and trick clicks into it.
+/** Error messages of other services can quote an address, which must stay out of the logs. */
+function withoutAddresses(error: unknown): string {
+  return (error instanceof Error ? error.message : 'unknown error').replace(/\S+@\S+/g, '[address]')
+}
+
+export function createApp({ sendCode }: AppOptions) {
+  const app = new Hono<{ Bindings: Env; Variables: { user: auth.User } }>()
+
+  // Cloudflare serves the interface without running this code, so web/public/_headers has the same headers.
   app.use(
     secureHeaders({
       contentSecurityPolicy: {
@@ -129,69 +151,133 @@ export function createApp(db: DatabaseSync): Hono {
         frameAncestors: ["'none'"],
       },
       xFrameOptions: 'DENY',
-      strictTransportSecurity: false, // Local, over plain HTTP.
+      strictTransportSecurity: 'max-age=31536000',
     }),
   )
 
-  // There is no login. These checks stop other websites open in the same browser
-  // from reaching the app through DNS rebinding or cross-site form posts.
   app.use(async (c, next) => {
-    const hostname = (c.req.header('host') ?? '').replace(/:\d+$/, '')
-    if (!LOCAL_HOSTS.has(hostname)) return c.json({ error: 'Unknown host.' }, 403)
+    c.header('cache-control', 'no-store')
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+      // Browsers always send the origin with a write, so other websites cannot make one in the user's name.
+      if (c.req.header('origin') !== new URL(c.req.url).origin) return c.json({ error: 'Unknown origin.' }, 403)
+    }
     if (c.req.method === 'POST' || c.req.method === 'PUT') {
       const type = (c.req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
       if (type !== 'application/json') return c.json({ error: 'Expected JSON.' }, 415)
     }
     await next()
   })
+  app.use(bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: 'This is too much data to save at once.' }, 413) }))
 
   app.onError((error, c) => {
     if (error instanceof InputError) return c.json({ error: error.message }, 400)
     if (error instanceof store.NotFoundError) return c.json({ error: error.message }, 404)
     if (error instanceof store.ConflictError) return c.json({ error: error.message }, 409)
     console.error(error)
-    return c.json({ error: 'The server could not complete this. See its console for details.' }, 500)
+    return c.json({ error: 'Something went wrong on our side. Please try again.' }, 500)
   })
 
-  app.get('/api/months/:month', (c) => c.json(store.listJobs(db, monthParam(c))))
+  const secretOf = (c: { env: Env }) => c.env.AUTH_SECRET ?? ''
+  const network = (c: Context) => auth.networkOf(c.req.header('cf-connecting-ip') ?? 'unknown')
 
-  app.post('/api/jobs', async (c) => {
-    return c.json({ id: store.createJob(db, jobInput(await readBody(c))) }, 201)
-  })
+  // Every address gets the same answer, so nobody can find out who is invited or has an account.
+  app.post('/api/auth/code', async (c) => {
+    const email = auth.parseEmail((await readBody(c)).email)
+    if (!email) throw new InputError('Enter a valid email address.')
+    const { DB: db } = c.env
+    const secret = secretOf(c)
+    const allowed =
+      (await auth.withinLimit(db, secret, { name: 'code by network', who: network(c), max: 20, minutes: 60 })) &&
+      (await auth.withinLimit(db, secret, { name: 'code by email', who: email, max: 10, minutes: 24 * 60 }))
+    if (!allowed) return c.json({ error: 'Too many codes were requested. Please try again later.' }, 429)
 
-  app.put('/api/jobs/:id', async (c) => {
-    store.updateJob(db, idParam(c), jobInput(await readBody(c)))
+    const code = await auth.createCode(db, secret, email)
+    c.executionCtx.waitUntil(
+      Promise.all([
+        isInvited(c.env, email) &&
+          sendCode(c.env, email, code).catch((error) => console.error(`Code not sent: ${withoutAddresses(error)}`)),
+        auth.deleteExpired(db),
+      ]),
+    )
     return c.body(null, 204)
   })
 
-  app.delete('/api/jobs/:id', (c) => {
-    store.deleteJob(db, idParam(c))
+  app.post('/api/auth/session', async (c) => {
+    const body = await readBody(c)
+    const email = auth.parseEmail(body.email)
+    const code = typeof body.code === 'string' ? body.code.replace(/\s/g, '') : ''
+    if (!email || !/^\d{6}$/.test(code)) throw new InputError('Enter the six digits from the email.')
+    const { DB: db } = c.env
+    const secret = secretOf(c)
+    if (!(await auth.withinLimit(db, secret, { name: 'sign-in by network', who: network(c), max: 30, minutes: 60 }))) {
+      return c.json({ error: 'Too many attempts. Please try again later.' }, 429)
+    }
+    if (!(await auth.useCode(db, secret, email, code)) || !isInvited(c.env, email)) {
+      throw new InputError('This code is wrong or has expired. Check it, or ask for a new one.')
+    }
+    await auth.startSession(c, db, secret, email)
+    return c.json({ email })
+  })
+
+  app.delete('/api/auth/session', async (c) => {
+    await auth.endSession(c, c.env.DB, secretOf(c))
+    return c.body(null, 204)
+  })
+
+  // Every route below needs a signed-in user, and only ever uses the ID from the session.
+  app.use('/api/*', async (c, next) => {
+    const user = await auth.sessionUser(c, c.env.DB, secretOf(c))
+    if (!user) return c.json({ error: 'Sign in to continue.' }, 401)
+    c.set('user', user)
+    await next()
+  })
+
+  app.get('/api/account', (c) => c.json({ email: c.get('user').email }))
+
+  app.delete('/api/account', async (c) => {
+    await auth.deleteUser(c, c.env.DB, c.get('user').id)
+    return c.body(null, 204)
+  })
+
+  app.get('/api/months/:month', async (c) => c.json(await store.listJobs(c.env.DB, c.get('user').id, monthParam(c))))
+
+  app.post('/api/jobs', async (c) => {
+    return c.json({ id: await store.createJob(c.env.DB, c.get('user').id, jobInput(await readBody(c))) }, 201)
+  })
+
+  app.put('/api/jobs/:id', async (c) => {
+    await store.updateJob(c.env.DB, c.get('user').id, idParam(c), jobInput(await readBody(c)))
+    return c.body(null, 204)
+  })
+
+  app.delete('/api/jobs/:id', async (c) => {
+    await store.deleteJob(c.env.DB, c.get('user').id, idParam(c))
     return c.body(null, 204)
   })
 
   app.put('/api/jobs/:id/archived', async (c) => {
     const body = await readBody(c)
-    store.setArchived(db, idParam(c), boolean(body.archived, 'Archived'))
+    await store.setArchived(c.env.DB, c.get('user').id, idParam(c), boolean(body.archived, 'Archived'))
     return c.body(null, 204)
   })
 
   app.put('/api/jobs/:id/months/:month', async (c) => {
     const body = await readBody(c)
-    return c.json(store.saveMonth(db, idParam(c), monthParam(c), monthInput(body)))
+    return c.json(await store.saveMonth(c.env.DB, c.get('user').id, idParam(c), monthParam(c), monthInput(body)))
   })
 
   app.put('/api/jobs/:id/months/:month/check', async (c) => {
-    const body = await readBody(c)
-    return c.json(store.setChecked(db, idParam(c), monthParam(c), boolean(body.checked, 'Checked')))
+    const checked = boolean((await readBody(c)).checked, 'Checked')
+    return c.json(await store.setChecked(c.env.DB, c.get('user').id, idParam(c), monthParam(c), checked))
   })
 
-  app.get('/api/jobs/:id/months/:month/previous', (c) => {
-    return c.json(store.listPreviousMonths(db, idParam(c), monthParam(c)))
+  app.get('/api/jobs/:id/months/:month/previous', async (c) => {
+    return c.json(await store.listPreviousMonths(c.env.DB, c.get('user').id, idParam(c), monthParam(c)))
   })
 
   app.put('/api/jobs/:id/months/:month/previous/deductions', async (c) => {
     const body = await readBody(c)
-    store.copyDeductions(db, idParam(c), monthParam(c), monthList(body.months))
+    await store.copyDeductions(c.env.DB, c.get('user').id, idParam(c), monthParam(c), monthList(body.months))
     return c.body(null, 204)
   })
 

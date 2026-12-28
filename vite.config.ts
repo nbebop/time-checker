@@ -1,8 +1,7 @@
-import { getRequestListener } from '@hono/node-server'
+import { join } from 'node:path'
+import { cloudflare } from '@cloudflare/vite-plugin'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vite'
-import { createApp } from './server/app.ts'
-import { DB_PATH, openDb } from './server/db.ts'
 
 export default defineConfig({
   root: 'web',
@@ -10,18 +9,10 @@ export default defineConfig({
   server: { host: '127.0.0.1' },
   plugins: [
     svelte(),
-    {
-      // Development runs the API inside Vite, so one command starts everything.
-      name: 'api',
-      configureServer(server) {
-        const db = openDb(DB_PATH)
-        const api = getRequestListener(createApp(db).fetch)
-        server.httpServer?.on('close', () => db.close())
-        server.middlewares.use((req, res, next) => {
-          if (req.url?.startsWith('/api/')) void api(req, res)
-          else next()
-        })
-      },
-    },
+    cloudflare({
+      configPath: join(import.meta.dirname, 'wrangler.jsonc'),
+      // The same local database as `npm run db:migrate`, instead of one inside web/.
+      persistState: { path: join(import.meta.dirname, '.wrangler/state') },
+    }),
   ],
 })
