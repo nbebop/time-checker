@@ -90,4 +90,4 @@ TickMyPay is free. If it helps you, you can [leave a tip on Ko-fi](https://ko-fi
 
 ## License
 
-No license has been chosen yet. The font in `homepage/fonts/` has [its own license](homepage/fonts/LICENSE.txt).
+TickMyPay is available under the [MIT License](LICENSE). The font in `homepage/fonts/` has [its own license](homepage/fonts/LICENSE.txt).
