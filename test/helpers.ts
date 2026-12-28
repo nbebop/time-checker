@@ -9,6 +9,7 @@ import type { Job } from '../shared/money.ts'
 export const ORIGIN = 'https://time.example'
 export const ANN = 'ann@example.com'
 export const BOB = 'bob@example.com'
+export const DATA_KEY = btoa('test-data-key-32-bytes-long-0123')
 
 const root = join(import.meta.dirname, '..')
 const proxy = await getPlatformProxy<{ DB: D1Database }>({
@@ -20,10 +21,11 @@ export const db = proxy.env.DB
 after(() => proxy.dispose())
 
 const migrations = join(root, 'migrations')
-for (const file of readdirSync(migrations).sort()) {
+export async function migrate(file: string): Promise<void> {
   const sql = readFileSync(join(migrations, file), 'utf8').replace(/^--.*$/gm, '')
   await db.batch(sql.split(';').filter((statement) => statement.trim()).map((statement) => db.prepare(statement)))
 }
+for (const file of readdirSync(migrations).sort()) await migrate(file)
 
 type Headers = Record<string, string | undefined>
 export type Send = (method: string, path: string, body?: unknown, headers?: Headers) => Promise<Response>
@@ -33,7 +35,7 @@ export async function setup(changes: Partial<Env> = {}, sendCode?: AppOptions['s
   // In this order, because of the foreign keys.
   const tables = ['months', 'jobs', 'sessions', 'users', 'sign_in_codes', 'rate_limits']
   await db.batch(tables.map((table) => db.prepare(`DELETE FROM ${table}`)))
-  const env: Env = { DB: db, AUTH_SECRET: 'test-secret-'.repeat(4), ALLOWED_EMAILS: `${ANN}, ${BOB}`, ...changes }
+  const env: Env = { DB: db, AUTH_SECRET: 'test-secret-'.repeat(4), DATA_KEY, ALLOWED_EMAILS: `${ANN}, ${BOB}`, ...changes }
   const sent: { email: string; code: string }[] = []
   const app = createApp({ sendCode: sendCode ?? (async (_, email, code) => void sent.push({ email, code })) })
 

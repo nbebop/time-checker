@@ -229,7 +229,7 @@ test('one user cannot fill the database', async () => {
   await db
     .prepare(
       `WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-       INSERT INTO jobs (user_id, code, name, description, rate_cents) SELECT user_id, i, 'Job', '', 1 FROM n, jobs`,
+       INSERT INTO jobs (user_id, code_hash, data) SELECT user_id, i, data FROM n, jobs`,
     )
     .bind(MAX_JOBS)
     .run()
@@ -238,7 +238,7 @@ test('one user cannot fill the database', async () => {
   await db
     .prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-       INSERT INTO months (job_id, month, hours_hundredths, rate_cents) SELECT 1, i, 1, 1 FROM n`,
+       INSERT INTO months (job_id, month, data) SELECT 1, i, '' FROM n`,
     )
     .bind(MAX_SAVED_MONTHS - 1)
     .run()

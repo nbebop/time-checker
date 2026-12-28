@@ -78,6 +78,7 @@ Done. `migrations/` holds the tables, and `server/db.ts` the queries. When chang
 - Every function in `server/db.ts` takes the ID of the signed-in user, and every query filters by it. Someone else's job answers 404, like a missing one. `test/auth.test.ts` checks this on every route, so add new routes to its list.
 - Migrations cannot contain `BEGIN`, `COMMIT` or `PRAGMA user_version`. D1 [rejects transaction statements](https://developers.cloudflare.com/d1/sql-api/sql-statements/), and Wrangler tracks which migrations ran.
 - `MAX_JOBS`, `MAX_SAVED_MONTHS` and the request size limit keep one account from using up the free database for everyone.
+- Personal data only goes into the encrypted columns, so SQL cannot search, sort or compare it. `server/db.ts` does that after decrypting. See "Encryption" below.
 - The Vite plugin stays on version 1. Version 2 no longer reads `wrangler.jsonc`, and needs Cloudflare's new `cf` tool instead.
 
 ## 5. Add sign-in
@@ -114,34 +115,18 @@ npm run deploy
 
 ```
 openssl rand -base64 32 | npx wrangler secret put AUTH_SECRET
+openssl rand -base64 32 | tee data-key.txt | npx wrangler secret put DATA_KEY
 npx wrangler secret put ALLOWED_EMAILS
 npx wrangler secret put MAILTRAP_API_TOKEN
 ```
 
-The last two ask for the value. Git Bash on Windows does not show the question, so use PowerShell there, or pipe the value in like the first command. If a command warns that no value was provided, the secret is now empty: set it again. With an empty `AUTH_SECRET`, every sign-in fails with a server error.
+`DATA_KEY` encrypts the saved data. Copy it from `data-key.txt` to your password manager, then delete that file. The last two commands ask for the value. Git Bash on Windows does not show the question, so use PowerShell there, or pipe the value in like the first command. If a command warns that no value was provided, the secret is now empty: set it again. With an empty `AUTH_SECRET`, every sign-in fails with a server error.
 
 **Check:** you can sign in on your domain, add a job and still see it after reloading. In the Worker's metrics in the Cloudflare dashboard, the CPU time stays well below 10 ms.
 
 ## 8. Bring over your existing data
 
-- [ ] Stop the local app and copy `data/time-checker.db`. Work only on the copy. If it is old, open it once with the last local version, so it has the latest format.
-- [ ] Sign in online once, which creates your account. Delete any test jobs, because an import with a job ID that already exists fails.
-- [ ] Turn the copy into SQL for your account. This writes `import.sql`:
-
-```
-npm run data:export -- <the copy> <your email address>
-```
-
-- [ ] Try the file locally first, after signing in to `npm run dev` with the same address. Then import it:
-
-```
-npx wrangler d1 execute time-checker --local --file=import.sql
-npx wrangler d1 execute time-checker --remote --file=import.sql
-```
-
-- [ ] Delete `import.sql`, and never commit it.
-
-**Check:** the number of jobs and months matches, and the totals of a few months are the same as before.
+Done on 2026-12-28. The current import only works for an address that has no account yet. [README.md](README.md#data-and-backup) has the steps.
 
 ## 9. Deploy automatically
 
@@ -162,9 +147,45 @@ npx wrangler d1 execute time-checker --remote --file=import.sql
 
 **Check:** someone you did not invite can sign up, use the app, export their data and delete their account.
 
+## Encryption
+
+The app encrypts personal data with the `DATA_KEY` secret before it goes into the database, in `server/vault.ts`. A copy of the database alone does not reveal it.
+
+- **Encrypted:** email addresses, and the IDs, names, descriptions, rates, sessions, hours and deductions of jobs and months.
+- **Still readable:** how many users, jobs and months there are and which belong together, which months were saved, when a payment was checked, which jobs are archived, and when accounts were made and sessions end.
+- **Not covered:** someone who controls the Cloudflare account can change the app so that it hands over the data. Keep two-factor authentication on. This is not end-to-end encryption, so do not call it that.
+- **The key cannot be replaced.** With a different or lost `DATA_KEY`, all saved data is unreadable. Cloudflare does not show it again, so keep a copy in a password manager.
+
+### Turning it on for the existing database
+
+- [ ] Get the merged version: `git switch main && git pull && npm install`.
+- [ ] Create the key, save the content of `data-key.txt` in your password manager, then delete the file:
+
+```
+openssl rand -base64 32 | tee data-key.txt | npx wrangler secret put DATA_KEY
+```
+
+- [ ] Run these right after each other. The app shows errors in between, because the old version cannot read the new tables:
+
+```
+npx wrangler d1 migrations apply time-checker --remote
+npm run deploy
+```
+
+- [ ] Open the app. The first visit encrypts what was already saved, for all users. Check a few months.
+- [ ] Publish the homepage, which now says that the data is encrypted: `npm run deploy:homepage`.
+
+**Check:** this shows 0 users that are not encrypted yet:
+
+```
+npx wrangler d1 execute time-checker --remote --command "SELECT COUNT(*) FROM users WHERE email = email_hash"
+```
+
+Cloudflare's 7-day history still holds the readable data for a week. Until then it is also the way back: restore the database to a time before the migration, then roll the app back (see below). Older exports and copies of the database stay readable, so delete those you no longer need.
+
 ## Backups and problems
 
-- **Backup:** D1 can go back [7 days on the free plan](https://developers.cloudflare.com/d1/platform/limits/). For anything longer, regularly run the command below and keep the file somewhere private. It holds everyone's data, so never store it in GitHub.
+- **Backup:** D1 can go back [7 days on the free plan](https://developers.cloudflare.com/d1/platform/limits/). For anything longer, regularly run the command below and keep the file somewhere private. The personal data in it is encrypted, so a backup is only useful together with `DATA_KEY`. Keep the two in different places, and neither in GitHub.
 
 ```
 npx wrangler d1 export time-checker --remote --output=backup.sql

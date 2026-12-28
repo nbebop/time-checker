@@ -194,7 +194,7 @@ test('the database never holds a code, a session token or a counted address', as
   for (const value of [token, sent[1].code + '"', BOB, ANN, '203.0.113.7']) assert.ok(!stored.includes(value), value)
 })
 
-test('failures are logged without addresses, and without a secret nobody can sign in', async () => {
+test('failures are logged without addresses, and without the secrets nobody can sign in', async () => {
   const log = mock.method(console, 'error', () => {})
   try {
     const { send } = await setup({}, async () => {
@@ -207,6 +207,10 @@ test('failures are logged without addresses, and without a secret nobody can sig
       const { send } = await setup({ AUTH_SECRET: secret })
       assert.equal((await send('POST', '/api/auth/code', { email: ANN })).status, 500)
       assert.equal((await send('GET', '/api/account', undefined, { cookie: '__Host-session=x' })).status, 500)
+    }
+    for (const key of [undefined, '', 'short', btoa('x'.repeat(31))]) {
+      await assert.rejects((await setup({ DATA_KEY: key })).as(ANN), /500/)
+      assert.equal(await count('users'), 0)
     }
   } finally {
     log.mock.restore()

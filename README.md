@@ -12,6 +12,7 @@ TickMyPay is for people with several sources of hourly income, such as freelance
 - **Hours or sessions:** type the hours, or enter a number of sessions and let the app work out the hours.
 - **Deductions:** subtract costs such as room rent, as a fixed price or per hour worked, with VAT.
 - **Payment check:** tick off a job when its money arrives. You compare it with your bank account yourself; the app does not connect to your bank.
+- **Encrypted data:** your email address, jobs, hours and amounts are encrypted before they reach the database.
 - **Reliable history:** each month keeps its own hours and rate, so a new rate never changes past months.
 
 All amounts are in euros.
@@ -26,7 +27,7 @@ cd time-checker
 npm install
 ```
 
-Copy `.env.example` to `.env`. Set `AUTH_SECRET` with the command shown in that file, and `ALLOWED_EMAILS` to your email address. Then start the app:
+Copy `.env.example` to `.env`. Set `AUTH_SECRET` and `DATA_KEY` to two different values, each made with the command shown in that file, and `ALLOWED_EMAILS` to your email address. Then start the app:
 
 ```
 npm run db:migrate
@@ -35,7 +36,7 @@ npm run dev
 
 Open http://localhost:5173 and enter your email address. Without a Mailtrap token, the sign-in code appears in the terminal instead of your inbox.
 
-To update, stop the app, back up your data, then run `git pull`, `npm install`, `npm run db:migrate` and `npm run dev`.
+To update, stop the app, back up your data, then run `git pull`, `npm install`, `npm run db:migrate` and `npm run dev`. If your `.env` has no `DATA_KEY` yet, add it first: see `.env.example`.
 
 ## Good to know
 
@@ -46,16 +47,16 @@ To update, stop the app, back up your data, then run `git pull`, `npm install`, 
 
 ## Data and backup
 
-When you run the app yourself, everything is stored in the `.wrangler/state` folder. To back it up, stop the app and copy that folder.
+When you run the app yourself, everything is stored in the `.wrangler/state` folder. To back it up, stop the app and copy that folder. Also keep a copy of `DATA_KEY` from `.env`, in a different place. The data is encrypted with it, so a backup without the key cannot be read, and nobody can recover a lost key.
 
-Versions before sign-in kept the data in `data/time-checker.db`. This version does not open that file. To bring your data over, sign in once and stop the app, then run these commands with the address you signed in with:
+Versions before sign-in kept the data in `data/time-checker.db`. This version does not open that file. To bring your data over, run these commands after `npm run db:migrate`, but before you sign in for the first time. Use the address you will sign in with:
 
 ```
 npm run data:export -- data/time-checker.db you@example.com
 npx wrangler d1 execute time-checker --local --file=import.sql
 ```
 
-Check that everything is there, then delete `import.sql`. Keep `data/time-checker.db` as a backup.
+Start the app and sign in, which also encrypts the imported data. Check that everything is there, then delete `import.sql`. Keep `data/time-checker.db` as a backup.
 
 ## Development
 
