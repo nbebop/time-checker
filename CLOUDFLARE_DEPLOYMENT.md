@@ -30,9 +30,12 @@ The homepage in `homepage/` is a set of static files for `tickmypay.com`, separa
 npx wrangler deploy --name tickmypay-homepage --assets homepage --compatibility-date 2026-12-01 --domain tickmypay.com
 ```
 
+- [ ] In the Cloudflare dashboard, open `tickmypay.com`, then **SSL/TLS > Edge Certificates**, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). Without it, `http://tickmypay.com` answers unencrypted.
 - [ ] Once the app is online, change "Run it on your computer" and "Your data stays with you" on the homepage. They describe the local version.
 
-**Check:** https://tickmypay.com shows the homepage.
+`homepage/_headers` sets the [security headers](https://developers.cloudflare.com/workers/static-assets/headers/). Its Content-Security-Policy blocks scripts, frames and images from other sites, so a donation widget would need a change there. A plain link works as it is.
+
+**Check:** https://tickmypay.com shows the homepage, `curl -I https://tickmypay.com` lists `content-security-policy`, and `curl -I http://tickmypay.com` redirects to HTTPS.
 
 ## 1. Create the accounts
 
@@ -107,6 +110,7 @@ npx auth@latest generate --config <config file> --output migrations/0001_auth.sq
   - [Named parameters are not supported](https://developers.cloudflare.com/d1/worker-api/prepared-statements/). `copyDeductions` uses them, so change it to `?1`, `?2`, `?3`.
   - The duplicate ID error now reads `UNIQUE constraint failed: jobs.user_id, jobs.code`. Update `explainDuplicate` to match.
 - [ ] **Separate the users:** give every function a `userId` and use it in every query. Queries on `months` must check that the job belongs to that user. Someone else's job answers 404, like a missing one.
+- [ ] **Limit what one user can store:** cap the jobs per user, and the request size with Hono's `bodyLimit`. Otherwise one account can use up the free database for everyone.
 - [ ] **`server/index.ts`:** export the Hono app instead of starting a Node server.
 - [ ] **`vite.config.ts`:** replace the custom `api` plugin with [`@cloudflare/vite-plugin`](https://developers.cloudflare.com/workers/vite-plugin/). Vite's root is `web`, so point the plugin at `wrangler.jsonc` explicitly. `npm run dev` then uses a local D1.
 - [ ] **`package.json`:** remove the `start` script and `@hono/node-server`.
@@ -133,6 +137,8 @@ betterAuth({
 - [ ] **Mount it** at `/api/auth/*`, before the final `/api/*` route that answers 404.
 - [ ] **Require a session** on every other `/api/*` route. Answer 401 without one, and take `userId` only from the session, never from the request.
 - [ ] **Replace the localhost check** in `server/app.ts`: writes must come from the app's own origin. Keep the JSON content type check.
+- [ ] **Security headers:** `secureHeaders` in `server/app.ts` will only cover `/api/*`, because Cloudflare serves the interface without running the Worker. Add the same headers in `web/public/_headers`, and turn on `Strict-Transport-Security` in both.
+- [ ] **Keep personal data out of the logs:** no email addresses, codes, request bodies or amounts.
 - [ ] **Send the code** with `sendEmail` in `server/email.ts`, which calls [Mailtrap's Email Sending API](https://docs.mailtrap.io/developers) inside `waitUntil`, so the response time does not reveal anything. Log failures, but never the code.
 - [ ] **Delete jobs before the account.** In `beforeDelete`, delete the user's `months` and then `jobs` in one `DB.batch()`. Without this, deletion fails but still signs the user out.
 - [ ] **Limit who can sign up for now.** Only send codes to a list of invited addresses, and give everyone else the same response.
