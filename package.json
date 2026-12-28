@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy --config dist/time_checker/wrangler.json",
+    "deploy:homepage": "wrangler deploy --config homepage.wrangler.jsonc",
     "db:migrate": "wrangler d1 migrations apply time-checker --local",
     "data:export": "node server/export-local-data.ts",
     "email:test": "node --env-file-if-exists=.env server/send-test-email.ts",

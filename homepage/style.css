@@ -28,7 +28,7 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; }
-h1, h2, h3, p, dl, dd, ol, pre { margin: 0; padding: 0; }
+h1, h2, h3, p, dl, dd, ol { margin: 0; padding: 0; }
 h1, h2, h3 { font-weight: 700; line-height: 1.15; text-wrap: balance; }
 h1 { font-size: clamp(2.5rem, 5.5vw, 3.75rem); line-height: 1.03; letter-spacing: -0.02em; }
 h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); letter-spacing: -0.01em; }
@@ -133,12 +133,10 @@ nav a:hover { text-decoration: underline; }
 .details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 2rem clamp(2rem, 6vw, 5rem); }
 .details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem clamp(1.5rem, 4vw, 3.5rem); }
 
-.start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 2rem clamp(2rem, 6vw, 5rem); align-items: center; }
+.start { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 3rem clamp(2rem, 6vw, 5rem); }
 .start h2 + p { margin-top: 1rem; }
 .start p + p { margin-top: 0.75rem; }
-code { font: 0.9375rem/1.8 ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-pre { padding: 1.4rem 1.6rem; overflow-x: auto; border-radius: 16px; background: var(--page); }
-pre code { overflow-wrap: normal; }
+.start p.actions { margin-top: 1.5rem; }
 
 .donate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; padding-block: clamp(2.5rem, 5vw, 4rem); }
 .donate[hidden] { display: none; }
