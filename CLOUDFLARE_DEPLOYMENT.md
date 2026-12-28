@@ -22,16 +22,18 @@ Do the stages in order. Each ends with a check to pass before moving on.
 
 The homepage in `homepage/` is a set of static files for `tickmypay.com`, separate from the app at `time.tickmypay.com`. It needs no build and can go online before the app. It only needs the Cloudflare account from stage 1.
 
-- [ ] Set `DONATION_URL` near the end of `homepage/index.html` to your donation page. The donation section stays hidden while it is empty.
+- [x] Set `DONATION_URL` near the end of `homepage/index.html` to your donation page. The donation section stays hidden while it is empty.
 - [ ] Look at it locally with `npx vite homepage`.
 - [ ] Deploy it. Wrangler asks you to sign in the first time:
 
 ```
-npx wrangler deploy --name tickmypay-homepage --assets homepage --compatibility-date 2026-12-01 --domain tickmypay.com
+npm run deploy:homepage
 ```
 
-- [ ] In the Cloudflare dashboard, open `tickmypay.com`, then **SSL/TLS > Edge Certificates**, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). Without it, `http://tickmypay.com` answers unencrypted.
-- [ ] Once the app is online, change "Run it on your computer" and "Your data stays with you" on the homepage. They describe the local version.
+Do not run plain `npx wrangler deploy` for the homepage. It reads `wrangler.jsonc`, which is the app's configuration.
+
+- [x] In the Cloudflare dashboard, open `tickmypay.com`, then **SSL/TLS > Edge Certificates**, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). Without it, `http://tickmypay.com` answers unencrypted.
+- [ ] When the invite list goes away, change "Use it online, by invitation" and "No invitation?" on the homepage.
 
 `homepage/_headers` sets the [security headers](https://developers.cloudflare.com/workers/static-assets/headers/). Its Content-Security-Policy blocks scripts, frames and images from other sites, so a donation widget would need a change there. A plain link works as it is.
 

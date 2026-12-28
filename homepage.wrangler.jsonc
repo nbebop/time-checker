@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tickmypay-homepage",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "tickmypay.com", "custom_domain": true }],
+  "assets": { "directory": "homepage" }
+}
