@@ -15,8 +15,8 @@
     {
       "binding": "DB",
       "database_name": "time-checker",
-      // Local development ignores this. Stage 3 of CLOUDFLARE_DEPLOYMENT.md creates the real database.
-      "database_id": "REPLACE_WITH_DATABASE_ID"
+      // The online database. Commands only reach it with --remote; local development uses its own copy.
+      "database_id": "b09bc6f3-78f9-4dff-ac8d-a17f27398b03"
     }
   ]
 }

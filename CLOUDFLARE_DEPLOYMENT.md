@@ -59,13 +59,13 @@ So the app has its own small sign-in. Cloudflare stopped none of the requests, b
 
 ## 3. Create the database
 
-- [ ] Create it in the EU. The [location cannot be changed later](https://developers.cloudflare.com/d1/configuration/data-location/).
+- [x] Create it in the EU. The [location cannot be changed later](https://developers.cloudflare.com/d1/configuration/data-location/).
 
 ```
 npx wrangler d1 create time-checker --jurisdiction=eu
 ```
 
-- [ ] Put the database ID that command prints in `wrangler.jsonc`, in place of `REPLACE_WITH_DATABASE_ID`. It is not a secret, so commit it.
+- [x] Put the database ID that command prints in `wrangler.jsonc`. It is not a secret, so commit it.
 
 **Check:** `npx wrangler d1 info time-checker` shows the database.
 
