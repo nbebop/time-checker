@@ -2,7 +2,7 @@
 
 Track the hours you work for each job, see what you should be paid, and tick each amount off once it has arrived in your bank account.
 
-TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. It runs on your own computer, and your data stays there.
+TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. The online version is open to invited people only for now, but you can run TickMyPay on your own computer.
 
 ![December 2026 in TickMyPay: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
 
@@ -24,15 +24,18 @@ You need [Node.js](https://nodejs.org/) 24 or newer.
 git clone https://github.com/nbebop/time-checker.git
 cd time-checker
 npm install
-npm run build
-npm start
 ```
 
-Then open http://localhost:3000.
+Copy `.env.example` to `.env`. Set `AUTH_SECRET` with the command shown in that file, and `ALLOWED_EMAILS` to your email address. Then start the app:
 
-The app has no login, so it only accepts connections from your own computer. Do not expose it to the internet.
+```
+npm run db:migrate
+npm run dev
+```
 
-To update, stop the app, back up your data, then run `git pull`, `npm install`, `npm run build` and `npm start`.
+Open http://localhost:5173 and enter your email address. Without a Mailtrap token, the sign-in code appears in the terminal instead of your inbox.
+
+To update, stop the app, back up your data, then run `git pull`, `npm install`, `npm run db:migrate` and `npm run dev`.
 
 ## Good to know
 
@@ -43,42 +46,51 @@ To update, stop the app, back up your data, then run `git pull`, `npm install`, 
 
 ## Data and backup
 
-Everything is stored in `data/time-checker.db`, a SQLite file. To back it up, stop the app and copy that file. An update can upgrade the file, after which older versions of the app cannot open it.
+When you run the app yourself, everything is stored in the `.wrangler/state` folder. To back it up, stop the app and copy that folder.
+
+Versions before sign-in kept the data in `data/time-checker.db`. This version does not open that file. To bring your data over, sign in once and stop the app, then run these commands with the address you signed in with:
+
+```
+npm run data:export -- data/time-checker.db you@example.com
+npx wrangler d1 execute time-checker --local --file=import.sql
+```
+
+Check that everything is there, then delete `import.sql`. Keep `data/time-checker.db` as a backup.
 
 ## Development
 
-The interface is built with [Svelte](https://svelte.dev/) and [Vite](https://vite.dev/). The API uses [Hono](https://hono.dev/) and Node's built-in SQLite.
+The interface is built with [Svelte](https://svelte.dev/) and [Vite](https://vite.dev/). The API uses [Hono](https://hono.dev/), and runs on Cloudflare Workers with a D1 database. Both also run locally, without a Cloudflare account.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Runs the app and API with live reload at http://localhost:5173, using the same data file |
+| `npm run dev` | Runs the app and API with live reload at http://localhost:5173 |
+| `npm run db:migrate` | Creates or updates the tables of the local database |
 | `npm test` | Runs the tests |
 | `npm run check` | Checks the types |
 
 | Folder | Contents |
 |---|---|
 | `web/` | The interface |
-| `server/` | The API, database and email sending |
+| `server/` | The API, sign-in, database and email sending |
+| `migrations/` | The database tables |
 | `shared/` | Pay calculations used by both |
 | `test/` | The tests |
 | `homepage/` | The static homepage for tickmypay.com |
 
 ### Email
 
-The app can send email through [Mailtrap](https://mailtrap.io/), but no feature uses it yet, so you can skip this. To try it:
+Sign-in codes are sent through [Mailtrap](https://mailtrap.io/). To send real emails from your own copy:
 
 1. Verify a sender domain in Mailtrap.
-2. Copy `.env.example` to `.env`. Set `MAILTRAP_API_TOKEN` to your Email Sending API token, and `MAIL_FROM` to an address on your domain.
+2. In `.env`, set `MAILTRAP_API_TOKEN` to your Email Sending API token, and `MAIL_FROM` to an address on your domain.
 3. Run `npm run email:test -- someone@example.com`.
 
-Git ignores `.env`, so keep the token there.
+Git ignores `.env`, so keep the token there. The app uses Mailtrap's EU server, so the account must be in the EU region.
 
 ## Plans
 
-Neither of these has started:
-
-- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md), with sign-in, at time.tickmypay.com
-- [An Android app](ANDROID_RELEASE.md)
+- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md) at time.tickmypay.com. It is online for invited people, and not open to everyone yet.
+- [An Android app](ANDROID_RELEASE.md). This has not started.
 
 ## Contributing
 

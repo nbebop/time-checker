@@ -1,7 +1,5 @@
 // Sends one test email: npm run email:test -- someone@example.com
-import { parseSender, sendEmail } from './email.ts'
-
-const DEFAULT_FROM = 'TickMyPay <noreply@tickmypay.com>'
+import { DEFAULT_FROM, parseSender, sendEmail } from './email.ts'
 
 const to = process.argv[2]?.trim()
 if (!to || !to.includes('@')) {

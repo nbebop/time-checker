@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "time-checker",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "time.tickmypay.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "time-checker",
+      // The online database. Commands only reach it with --remote; local development uses its own copy.
+      "database_id": "b09bc6f3-78f9-4dff-ac8d-a17f27398b03"
+    }
+  ]
+}

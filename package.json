@@ -9,22 +9,26 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "start": "node server/index.ts",
+    "deploy": "vite build && wrangler deploy --config dist/time_checker/wrangler.json",
+    "db:migrate": "wrangler d1 migrations apply time-checker --local",
+    "data:export": "node server/export-local-data.ts",
     "email:test": "node --env-file-if-exists=.env server/send-test-email.ts",
     "test": "node --test \"test/*.test.ts\"",
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.13",
     "hono": "^5.0.5",
     "svelte": "^5.63.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.4",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^24.19.5",
     "svelte-check": "^4.8.2",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
   }
 }
