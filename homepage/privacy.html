@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Privacy: TickMyPay</title>
+    <meta name="description" content="What TickMyPay stores about you, why, who handles it, and how to export or delete it." />
+    <link rel="canonical" href="https://tickmypay.com/privacy" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='5' width='32' height='22' rx='3' fill='%231d6b4a'/%3E%3Cpath d='M9 16l5 5 9-10' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E" />
+    <link rel="preload" href="fonts/sofia-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="/">
+        <svg viewBox="0 5 32 22" aria-hidden="true"><rect y="5" width="32" height="22" rx="3" /><path d="M9 16l5 5 9-10" /></svg>
+        TickMyPay
+      </a>
+      <nav aria-label="Main">
+        <a href="https://github.com/nbebop/time-checker">GitHub</a>
+        <a href="https://time.tickmypay.com">Sign in</a>
+      </nav>
+    </header>
+
+    <main class="wrap prose">
+      <h1>Privacy</h1>
+      <p class="lead">TickMyPay stores what you enter and your email address, and uses them only to run your account. There are no ads and no tracking, and your data is never sold.</p>
+      <p>Last changed on 29 December 2026.</p>
+
+      <h2>Who is responsible</h2>
+      <p>TickMyPay is run by Niz (<a href="https://github.com/nbebop">nbebop on GitHub</a>). For anything about your data, write to <a href="mailto:privacy@tickmypay.com">privacy@tickmypay.com</a>.</p>
+
+      <h2>What is stored, and why</h2>
+      <ul>
+        <li><strong>Your email address</strong>, to send you sign-in codes and recognize your account.</li>
+        <li><strong>What you enter:</strong> your jobs, rates, hours, sessions, deductions and payment checks. This is what the app is for.</li>
+        <li><strong>When your account was made</strong>, and a record of each browser you are signed in with. That record ends after 30 days, or when you sign out.</li>
+        <li><strong>Scrambled versions of your email address and IP address</strong>, to limit how many codes and sign-in attempts are possible. They count for at most a day, and are deleted the next time anyone asks for a code after that.</li>
+      </ul>
+      <p>Your email address, jobs, hours and amounts are encrypted before they are saved. The app itself needs the key to show you your data, so this is not end-to-end encryption: whoever runs TickMyPay could technically read it.</p>
+      <p>Under the GDPR, your account data is needed to provide the service you signed up for. The limits and the bot check rest on the legitimate interest of keeping the service safe and available.</p>
+
+      <h2>Cookies</h2>
+      <p>There is one cookie, which keeps you signed in for up to 30 days. This website, tickmypay.com, sets none.</p>
+
+      <h2>Who else handles your data</h2>
+      <ul>
+        <li><strong><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a></strong> runs the website, the app and the database. The database is in the EU. Requests, including your IP address, pass through Cloudflare's worldwide network.</li>
+        <li><strong><a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare Turnstile</a></strong> checks that you are not a bot when you ask for a code. It looks at your IP address and details of your browser. Cloudflare also uses these to improve its bot detection.</li>
+        <li><strong><a href="https://mailtrap.io/privacy/">Mailtrap</a></strong> sends the sign-in codes from its EU region. It receives your email address and the email with the code, and keeps them for 3 days.</li>
+      </ul>
+      <p>Cloudflare is an American company, so some data can be processed outside the EU. Nobody else gets your data, unless the law requires it.</p>
+
+      <h2>How long it is kept</h2>
+      <p>Your data stays until you delete your account. Deleting it removes everything from the database at once. Cloudflare can restore earlier versions of the database for 7 days, and backup copies are deleted within 30 days.</p>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li><strong>Export:</strong> "Export my data" at the bottom of the app saves your jobs and months as a file for Excel or another spreadsheet program.</li>
+        <li><strong>Correct:</strong> you can change what you entered in the app.</li>
+        <li><strong>Delete:</strong> "Delete account" at the bottom of the app removes your account and everything in it.</li>
+        <li><strong>Ask or object:</strong> write to the address above, also to get a copy of anything the export does not contain.</li>
+      </ul>
+      <p>If you live in the EU, you can also complain to <a href="https://www.edpb.europa.eu/about-edpb/about-edpb/members_en">your data protection authority</a>.</p>
+
+      <h2>Changes</h2>
+      <p>This page is updated when something changes. Earlier versions are <a href="https://github.com/nbebop/time-checker/commits/main/homepage/privacy.html">public on GitHub</a>.</p>
+    </main>
+
+    <footer class="wrap">
+      <a href="/">TickMyPay</a>
+      <a href="https://github.com/nbebop/time-checker/issues">Report a problem</a>
+    </footer>
+  </body>
+</html>

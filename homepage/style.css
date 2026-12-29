@@ -141,8 +141,16 @@ nav a:hover { text-decoration: underline; }
 .donate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 3rem; padding-block: clamp(2.5rem, 5vw, 4rem); }
 .donate[hidden] { display: none; }
 
+/* The privacy page. */
+.prose { padding-block: clamp(2rem, 5vw, 4rem) clamp(3rem, 7vw, 5.5rem); }
+.prose > * { max-width: 44rem; }
+.prose h2 { margin-top: 2.75rem; font-size: 1.5rem; }
+.prose .lead { margin-top: 1rem; }
+.prose p, .prose ul { margin-top: 0.75rem; }
+.prose ul { display: grid; gap: 0.5rem; margin-bottom: 0; padding-left: 1.25rem; }
+
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.5rem; padding-block: 1.75rem; color: var(--ink-soft); font-size: 0.9375rem; }
-main:has(> .donate:not([hidden])) + footer { border-top: 1px solid var(--rule); }
+main:has(> .donate:not([hidden])) + footer, .prose + footer { border-top: 1px solid var(--rule); }
 footer a { color: inherit; }
 
 @media (max-width: 56rem) {

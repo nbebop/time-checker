@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { toCsv } from '../shared/export.ts'
   import { payoutCents, type Entry, type Job } from '../shared/money.ts'
   import * as api from './api.ts'
-  import { currentMonth, formatMoney, formatMonth, shiftMonth } from './format.ts'
+  import { currentMonth, formatMoney, formatMonth, shiftMonth, usesComma } from './format.ts'
   import JobCard from './JobCard.svelte'
   import JobDialog from './JobDialog.svelte'
 
@@ -76,6 +77,20 @@
     try {
       await action()
       onsignedout(message)
+    } catch (cause) {
+      error = (cause as Error).message
+      scrollTo({ top: 0 })
+    }
+  }
+
+  async function exportData() {
+    try {
+      const file = new Blob([toCsv(await api.exportJobs(), usesComma)], { type: 'text/csv' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = 'tickmypay.csv'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
     } catch (cause) {
       error = (cause as Error).message
       scrollTo({ top: 0 })
@@ -161,6 +176,8 @@
 
 <footer>
   <span>{email}</span>
+  <a class="quiet" href="https://tickmypay.com/privacy">Privacy</a>
+  <button class="quiet" onclick={exportData}>Export my data</button>
   <button class="quiet" onclick={() => leave(api.signOut, '')}>Sign out</button>
   <button class="quiet danger" onclick={deleteAccount}>Delete account</button>
 </footer>

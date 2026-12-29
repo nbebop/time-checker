@@ -1,5 +1,5 @@
 const euro = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR' })
-const usesComma = new Intl.NumberFormat().format(1.5).includes(',')
+export const usesComma = new Intl.NumberFormat().format(1.5).includes(',')
 const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
 
 export const formatMoney = (cents: number) => euro.format(cents / 100)

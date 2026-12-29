@@ -1,6 +1,6 @@
 # Deploying TickMyPay on Cloudflare
 
-Status: stages 1 to 7 are done. The app runs at time.tickmypay.com since 2026-12-28, for invited addresses only. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
+Status: stages 1 to 7 are done. The app runs at time.tickmypay.com since 2026-12-28. Stage 10 opens it to the first 100 people. Cloudflare facts researched on 2026-12-26, Mailtrap facts checked on 2026-12-27. Limits and prices change, so check the linked pages again before acting.
 
 ## Summary
 
@@ -33,7 +33,6 @@ npm run deploy:homepage
 Do not run plain `npx wrangler deploy` for the homepage. It reads `wrangler.jsonc`, which is the app's configuration.
 
 - [x] In the Cloudflare dashboard, open `tickmypay.com`, then **SSL/TLS > Edge Certificates**, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). Without it, `http://tickmypay.com` answers unencrypted.
-- [ ] When the invite list goes away, change "Use it online, by invitation" and "No invitation?" on the homepage.
 
 `homepage/_headers` sets the [security headers](https://developers.cloudflare.com/workers/static-assets/headers/). Its Content-Security-Policy blocks scripts, frames and images from other sites, so a donation widget would need a change there. A plain link works as it is.
 
@@ -87,10 +86,11 @@ Done, in `server/auth.ts` and the first routes of `server/app.ts`:
 
 - **Codes** have six digits, work once, and stop working after 10 minutes or 3 wrong attempts. A new code replaces the earlier one.
 - **Sessions** last 30 days. The cookie cannot be read by scripts or sent by other websites.
-- **Limits:** 10 codes a day per email address, and 20 codes and 30 sign-in attempts an hour per network. Someone who knows an invited address can use up its 10 codes, which keeps that person from signing in again that day. Existing sessions keep working.
+- **Bot check:** asking for a code needs a token from [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), in `server/turnstile.ts` and `web/turnstile.ts`. Most people do not see it. If Turnstile or its keys do not work, nobody can sign in, but existing sessions keep working.
+- **Limits:** 10 codes a day per email address, and 20 codes and 30 sign-in attempts an hour per network. Someone who knows an address and passes the bot check can use up its 10 codes, which keeps that person from signing in again that day. Existing sessions keep working.
 - **Hashes:** the database only stores codes, session tokens and counted addresses as hashes keyed with `AUTH_SECRET`.
-- **Invitations:** only the addresses in `ALLOWED_EMAILS` get a code. Everyone else sees the same answer.
-- **Logs** contain no email addresses, codes, request bodies or amounts. Keep it that way.
+- **Places:** there are at most `MAX_USERS` accounts, set in `server/auth.ts`. When they are taken, the form says so, and only people with an account get a code. The answer is the same for every address, so it does not tell who has one. A deleted account frees its place.
+- **Logs** contain no email addresses, codes, request bodies or amounts. Request logs are off in `wrangler.jsonc`, because they would contain IP addresses. Keep it that way: the privacy page depends on it.
 - **Security headers** are set twice, because Cloudflare serves the interface without running the Worker: in `server/app.ts` for `/api/*`, and in `web/public/_headers` for the rest.
 
 ## 6. Set up the domain and email
@@ -111,16 +111,15 @@ npx wrangler d1 migrations apply time-checker --remote
 npm run deploy
 ```
 
-- [x] Set the secrets. The first command generates a new `AUTH_SECRET`, different from the local one. `ALLOWED_EMAILS` is the list of invited addresses, separated by commas:
+- [x] Set the secrets. The first command generates a new `AUTH_SECRET`, different from the local one. Stage 10 adds the two keys of the bot check:
 
 ```
 openssl rand -base64 32 | npx wrangler secret put AUTH_SECRET
 openssl rand -base64 32 | tee data-key.txt | npx wrangler secret put DATA_KEY
-npx wrangler secret put ALLOWED_EMAILS
 npx wrangler secret put MAILTRAP_API_TOKEN
 ```
 
-`DATA_KEY` encrypts the saved data. Copy it from `data-key.txt` to your password manager, then delete that file. The last two commands ask for the value. Git Bash on Windows does not show the question, so use PowerShell there, or pipe the value in like the first command. If a command warns that no value was provided, the secret is now empty: set it again. With an empty `AUTH_SECRET`, every sign-in fails with a server error.
+`DATA_KEY` encrypts the saved data. Copy it from `data-key.txt` to your password manager, then delete that file. The last command asks for the value. Git Bash on Windows does not show the question, so use PowerShell there, or pipe the value in like the first command. If a command warns that no value was provided, the secret is now empty: set it again. With an empty `AUTH_SECRET`, every sign-in fails with a server error.
 
 **Check:** you can sign in on your domain, add a job and still see it after reloading. In the Worker's metrics in the Cloudflare dashboard, the CPU time stays well below 10 ms.
 
@@ -139,13 +138,36 @@ Done on 2026-12-28. The current import only works for an address that has no acc
 
 ## 10. Open it to others
 
-- [ ] Add "Export my data" to the interface. "Delete account" is already there.
-- [ ] Publish a privacy page: what is stored, why, that Cloudflare and Mailtrap process it, how to delete it, and how to contact you. GDPR applies to users in the EU.
-- [ ] Invite a few people by setting `ALLOWED_EMAILS` again with their addresses added, and fix what they run into.
-- [ ] Before removing the list, add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), a free bot check, to the email form. The limits from stage 5 do not stop a bot with many networks and addresses, which could use up the 150 emails a day and lock everyone out.
-- [ ] Remove the invite list, which is `isInvited` in `server/app.ts`.
+The app has the bot check, "Export my data" and the limit of 100 accounts, and `homepage/privacy.html` is the privacy page. Do these in order. Without the two keys, nobody can sign in.
 
-**Check:** someone you did not invite can sign up, use the app, export their data and delete their account.
+- [ ] Make privacy@tickmypay.com work, because the privacy page names it: in the Cloudflare dashboard, open `tickmypay.com`, then [Email Routing](https://developers.cloudflare.com/email-service/get-started/route-emails/), and forward that address to your own.
+- [ ] In the Cloudflare dashboard, open **Turnstile** and [add a widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) with the hostname `time.tickmypay.com` and the mode Managed.
+- [ ] Set its site key and secret key:
+
+```
+printf '%s' 'the site key' | npx wrangler secret put TURNSTILE_SITE_KEY
+printf '%s' 'the secret key' | npx wrangler secret put TURNSTILE_SECRET_KEY
+```
+
+- [ ] Get the merged version and publish the homepage first, so the privacy page is there when the app links to it:
+
+```
+git switch main && git pull && npm install
+npm run deploy:homepage
+npm run deploy
+```
+
+- [ ] Remove the invite list, which is no longer used: `npx wrangler secret delete ALLOWED_EMAILS`.
+
+**Check:** someone without an account can sign up, use the app, export their data and delete their account. `npx wrangler tail` shows no Turnstile errors, and in the Worker's metrics the CPU time stays below 10 ms.
+
+This shows how many places are taken:
+
+```
+npx wrangler d1 execute time-checker --remote --command "SELECT COUNT(*) FROM users"
+```
+
+Before raising `MAX_USERS`, look at the emails per day in Mailtrap. Each sign-in needs one, and the free plan stops at 150 a day.
 
 ## Encryption
 
@@ -185,7 +207,7 @@ Cloudflare's 7-day history still holds the readable data for a week. Until then 
 
 ## Backups and problems
 
-- **Backup:** D1 can go back [7 days on the free plan](https://developers.cloudflare.com/d1/platform/limits/). For anything longer, regularly run the command below and keep the file somewhere private. The personal data in it is encrypted, so a backup is only useful together with `DATA_KEY`. Keep the two in different places, and neither in GitHub.
+- **Backup:** D1 can go back [7 days on the free plan](https://developers.cloudflare.com/d1/platform/limits/). For anything longer, regularly run the command below and keep the file somewhere private. Delete each file within 30 days, because the privacy page promises that. The personal data in it is encrypted, so a backup is only useful together with `DATA_KEY`. Keep the two in different places, and neither in GitHub.
 
 ```
 npx wrangler d1 export time-checker --remote --output=backup.sql

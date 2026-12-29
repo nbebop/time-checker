@@ -2,7 +2,7 @@
 
 Track the hours you work for each job, see what you should be paid, and tick each amount off once it has arrived in your bank account.
 
-TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. The online version is open to invited people only for now, but you can run TickMyPay on your own computer.
+TickMyPay is for people with several sources of hourly income, such as freelancers, teachers and shift workers. Use it online at [time.tickmypay.com](https://time.tickmypay.com), which has room for 100 people for now, or run it on your own computer.
 
 ![December 2026 in TickMyPay: totals for expected, checked and still open pay, above one card per job](docs/screenshot.png)
 
@@ -13,6 +13,7 @@ TickMyPay is for people with several sources of hourly income, such as freelance
 - **Deductions:** subtract costs such as room rent, as a fixed price or per hour worked, with VAT.
 - **Payment check:** tick off a job when its money arrives. You compare it with your bank account yourself; the app does not connect to your bank.
 - **Encrypted data:** your email address, jobs, hours and amounts are encrypted before they reach the database.
+- **Your data stays yours:** export it to a spreadsheet file, or delete your account with everything in it.
 - **Reliable history:** each month keeps its own hours and rate, so a new rate never changes past months.
 
 All amounts are in euros.
@@ -27,7 +28,7 @@ cd time-checker
 npm install
 ```
 
-Copy `.env.example` to `.env`. Set `AUTH_SECRET` and `DATA_KEY` to two different values, each made with the command shown in that file, and `ALLOWED_EMAILS` to your email address. Then start the app:
+Copy `.env.example` to `.env`. Set `AUTH_SECRET` and `DATA_KEY` to two different values, each made with the command shown in that file. Then start the app:
 
 ```
 npm run db:migrate
@@ -90,7 +91,7 @@ Git ignores `.env`, so keep the token there. The app uses Mailtrap's EU server, 
 
 ## Plans
 
-- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md) at time.tickmypay.com. It is online for invited people, and not open to everyone yet.
+- [An online version on Cloudflare](CLOUDFLARE_DEPLOYMENT.md) at time.tickmypay.com. It is open to the first 100 people.
 - [An Android app](ANDROID_RELEASE.md). This has not started.
 
 ## Contributing
