@@ -14,6 +14,8 @@ const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 const CODE_ATTEMPTS = 3
 const SESSION_DAYS = 30
+/** Chosen to stay within the free plans: every sign-in needs an email, and Mailtrap sends 150 a day. */
+export const MAX_USERS = 100
 const COOKIE = 'session'
 // Strict: other websites can never make the browser send it. The __Host- prefix keeps other subdomains from setting it.
 const COOKIE_OPTIONS = { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', prefix: 'host' } as const
@@ -117,22 +119,39 @@ export async function useCode(db: D1Database, secret: string, email: string, cod
   return used !== null
 }
 
-/** Signs the browser in, and creates the account the first time. */
-export async function startSession(c: Context, db: D1Database, vault: Vault, secret: string, email: string): Promise<void> {
+/** Whether every place is taken, so no new accounts can be made. */
+export async function isFull(db: D1Database): Promise<boolean> {
+  return (await db.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>())!.count >= MAX_USERS
+}
+
+export async function hasAccount(db: D1Database, vault: Vault, email: string): Promise<boolean> {
+  // An account from before encryption still has the address itself in this column.
+  const user = await db.prepare('SELECT 1 FROM users WHERE email_hash IN (?, ?)').bind(await hashEmail(vault, email), email).first()
+  return user !== null
+}
+
+/** Signs the browser in, and creates the account the first time. False when that needs a new account and none are left. */
+export async function startSession(c: Context, db: D1Database, vault: Vault, secret: string, email: string): Promise<boolean> {
   // An account from before encryption still has the address itself in this column, and must not get a second account.
   if (await db.prepare('SELECT 1 FROM users WHERE email_hash = ?').bind(email).first()) await encryptOldData(db, vault)
   const emailHash = await hashEmail(vault, email)
   const token = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const now = Date.now()
-  await db.batch([
+  const [, session] = await db.batch([
+    // Counting and adding in one statement means that simultaneous sign-ups cannot go over the limit.
     db
-      .prepare('INSERT INTO users (email_hash, email, created_at) VALUES (?, ?, ?) ON CONFLICT (email_hash) DO NOTHING')
-      .bind(emailHash, await vault.encrypt(email, ...emailContext(emailHash)), now),
+      .prepare(
+        `INSERT INTO users (email_hash, email, created_at) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM users) < ?
+         ON CONFLICT (email_hash) DO NOTHING`,
+      )
+      .bind(emailHash, await vault.encrypt(email, ...emailContext(emailHash)), now, MAX_USERS),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE email_hash = ?')
       .bind(await hash(secret, 'session', token), now + SESSION_DAYS * DAY, emailHash),
   ])
+  if (!session.meta.changes) return false
   setCookie(c, COOKIE, token, { ...COOKIE_OPTIONS, maxAge: (SESSION_DAYS * DAY) / 1000 })
+  return true
 }
 
 export async function sessionUser(c: Context, db: D1Database, vault: Vault, secret: string): Promise<User | null> {

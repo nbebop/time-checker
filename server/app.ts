@@ -13,6 +13,7 @@ import {
   type Entry,
   type JobInput,
 } from '../shared/money.ts'
+import type { SignInForm } from '../shared/sign-in.ts'
 import * as auth from './auth.ts'
 import * as store from './db.ts'
 import { openVault, type Vault } from './vault.ts'
@@ -23,12 +24,17 @@ export type Env = {
   AUTH_SECRET?: string
   /** Encrypts the database: 32 random bytes in base64. If it changes or gets lost, all saved data is unreadable. */
   DATA_KEY?: string
-  /** The addresses that can sign in, separated by commas. */
-  ALLOWED_EMAILS?: string
+  /** The two keys of the bot check, Cloudflare Turnstile. The site key is public. */
+  TURNSTILE_SITE_KEY?: string
+  TURNSTILE_SECRET_KEY?: string
   MAILTRAP_API_TOKEN?: string
   MAIL_FROM?: string
 }
-export type AppOptions = { sendCode: (env: Env, email: string, code: string) => Promise<void> }
+export type AppOptions = {
+  sendCode: (env: Env, email: string, code: string) => Promise<void>
+  /** Answers whether the bot check on the page with this hostname was passed. */
+  checkBot: (env: Env, token: unknown, hostname: string) => Promise<boolean>
+}
 
 class InputError extends Error {}
 
@@ -129,16 +135,12 @@ function monthList(value: unknown): string[] {
   return value.map(month)
 }
 
-function isInvited(env: Env, email: string): boolean {
-  return (env.ALLOWED_EMAILS ?? '').split(',').some((invited) => auth.parseEmail(invited) === email)
-}
-
 /** Error messages of other services can quote an address, which must stay out of the logs. */
 function withoutAddresses(error: unknown): string {
   return (error instanceof Error ? error.message : 'unknown error').replace(/\S+@\S+/g, '[address]')
 }
 
-export function createApp({ sendCode }: AppOptions) {
+export function createApp({ sendCode, checkBot }: AppOptions) {
   const app = new Hono<{ Bindings: Env; Variables: { user: auth.User; vault: Vault } }>()
 
   // Cloudflare serves the interface without running this code, so web/public/_headers has the same headers.
@@ -146,6 +148,8 @@ export function createApp({ sendCode }: AppOptions) {
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", 'https://challenges.cloudflare.com'],
+        frameSrc: ['https://challenges.cloudflare.com'],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
         objectSrc: ["'none'"],
@@ -183,26 +187,40 @@ export function createApp({ sendCode }: AppOptions) {
   const secretOf = (c: { env: Env }) => c.env.AUTH_SECRET ?? ''
   const network = (c: Context) => auth.networkOf(c.req.header('cf-connecting-ip') ?? 'unknown')
 
-  // Every address gets the same answer, so nobody can find out who is invited or has an account.
+  /** When every place is taken, a code is only useful to someone who has an account. */
+  async function sendIfUseful(env: Env, email: string, code: string, full: boolean): Promise<void> {
+    if (full && !(await auth.hasAccount(env.DB, await openVault(env.DATA_KEY), email))) return
+    await sendCode(env, email, code)
+  }
+
+  app.get('/api/auth/form', async (c) => {
+    return c.json({ siteKey: c.env.TURNSTILE_SITE_KEY || null, full: await auth.isFull(c.env.DB) } satisfies SignInForm)
+  })
+
+  // Every address gets the same answer, so nobody can find out who has an account.
   app.post('/api/auth/code', async (c) => {
-    const email = auth.parseEmail((await readBody(c)).email)
+    const body = await readBody(c)
+    const email = auth.parseEmail(body.email)
     if (!email) throw new InputError('Enter a valid email address.')
     const { DB: db } = c.env
     const secret = secretOf(c)
-    const allowed =
-      (await auth.withinLimit(db, secret, { name: 'code by network', who: network(c), max: 20, minutes: 60 })) &&
-      (await auth.withinLimit(db, secret, { name: 'code by email', who: email, max: 10, minutes: 24 * 60 }))
-    if (!allowed) return c.json({ error: 'Too many codes were requested. Please try again later.' }, 429)
+    const tooMany = () => c.json({ error: 'Too many codes were requested. Please try again later.' }, 429)
+    if (!(await auth.withinLimit(db, secret, { name: 'code by network', who: network(c), max: 20, minutes: 60 }))) return tooMany()
+    // Before counting the address, so a bot cannot use up the codes of someone else.
+    if (!(await checkBot(c.env, body.botToken, new URL(c.req.url).hostname))) {
+      return c.json({ error: 'The bot check did not succeed. Please try again.' }, 403)
+    }
+    if (!(await auth.withinLimit(db, secret, { name: 'code by email', who: email, max: 10, minutes: 24 * 60 }))) return tooMany()
 
+    const full = await auth.isFull(db)
     const code = await auth.createCode(db, secret, email)
     c.executionCtx.waitUntil(
       Promise.all([
-        isInvited(c.env, email) &&
-          sendCode(c.env, email, code).catch((error) => console.error(`Code not sent: ${withoutAddresses(error)}`)),
+        sendIfUseful(c.env, email, code, full).catch((error) => console.error(`Code not sent: ${withoutAddresses(error)}`)),
         auth.deleteExpired(db),
       ]),
     )
-    return c.body(null, 204)
+    return c.json({ full })
   })
 
   app.post('/api/auth/session', async (c) => {
@@ -215,10 +233,13 @@ export function createApp({ sendCode }: AppOptions) {
     if (!(await auth.withinLimit(db, secret, { name: 'sign-in by network', who: network(c), max: 30, minutes: 60 }))) {
       return c.json({ error: 'Too many attempts. Please try again later.' }, 429)
     }
-    if (!(await auth.useCode(db, secret, email, code)) || !isInvited(c.env, email)) {
+    if (!(await auth.useCode(db, secret, email, code))) {
       throw new InputError('This code is wrong or has expired. Check it, or ask for a new one.')
     }
-    await auth.startSession(c, db, await openVault(c.env.DATA_KEY), secret, email)
+    // The code proves that the address is theirs, so this tells nobody else whether it has an account.
+    if (!(await auth.startSession(c, db, await openVault(c.env.DATA_KEY), secret, email))) {
+      return c.json({ error: 'Sign-ups are full at the moment, so no account was made.' }, 403)
+    }
     return c.json({ email })
   })
 
@@ -243,6 +264,8 @@ export function createApp({ sendCode }: AppOptions) {
     await auth.deleteUser(c, c.env.DB, c.get('user').id)
     return c.body(null, 204)
   })
+
+  app.get('/api/export', async (c) => c.json(await store.exportJobs(c.env.DB, c.get('vault'), c.get('user').id)))
 
   app.get('/api/months/:month', async (c) => c.json(await store.listJobs(c.env.DB, c.get('vault'), c.get('user').id, monthParam(c))))
 

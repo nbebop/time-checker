@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import { networkOf, parseEmail } from '../server/auth.ts'
+import { MAX_USERS, networkOf, parseEmail } from '../server/auth.ts'
 import { ANN, BOB, db, ORIGIN, setup } from './helpers.ts'
 
 const acme = { code: 'ACME', name: 'Acme', description: '', rateCents: 3000, sessionLength: null }
@@ -19,6 +19,7 @@ const DATA_ROUTES: [string, string, unknown?][] = [
   ['PUT', '/api/jobs/1/months/2026-12/previous/deductions', { months: ['2026-11'] }],
   ['DELETE', '/api/jobs/1'],
   ['GET', '/api/account'],
+  ['GET', '/api/export'],
   ['DELETE', '/api/account'],
 ]
 
@@ -149,34 +150,79 @@ test('codes and sessions expire, and expired rows are removed', async () => {
   }
 })
 
-test('uninvited people get the same answer, but no email and no account', async () => {
-  const { send, sent, env } = await setup()
-  const mallory = 'mallory@example.com'
-  const answers = [await send('POST', '/api/auth/code', { email: ANN }), await send('POST', '/api/auth/code', { email: mallory })]
-  assert.deepEqual(answers.map(({ status }) => status), [204, 204])
-  assert.deepEqual([...answers[0].headers], [...answers[1].headers])
-  assert.deepEqual(sent.map(({ email }) => email), [ANN])
+/** Fills places until only the given number is free. */
+async function leavePlaces(free: number) {
+  const { count: used } = (await db.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>())!
+  const rows = Array.from({ length: MAX_USERS - used - free }, (_, i) => `filler-${i}`)
+  await db.prepare(`INSERT INTO users (email_hash, email, created_at) SELECT value, 'filler', 0 FROM json_each(?)`).bind(JSON.stringify(rows)).run()
+}
 
-  // A correct code is not enough once someone is off the list.
-  const { code } = sent[0]
-  env.ALLOWED_EMAILS = BOB
-  assert.equal((await send('POST', '/api/auth/session', { email: ANN, code })).status, 400)
-  assert.equal(await count('users'), 0)
-  env.ALLOWED_EMAILS = undefined
-  await send('POST', '/api/auth/code', { email: BOB })
+test('when every place is taken, only people with an account get a code, and nobody else can tell', async () => {
+  const { send, sent, as } = await setup()
+  const form = async () => (await send('GET', '/api/auth/form')).json()
+  const ann = await as(ANN)
+  await leavePlaces(1)
+  assert.deepEqual(await form(), { siteKey: null, full: false })
+  await as(BOB)
+  assert.equal(await count('users'), MAX_USERS)
+  assert.deepEqual(await form(), { siteKey: null, full: true })
+
+  sent.length = 0
+  for (const email of [ANN, 'carol@example.com']) {
+    const answer = await send('POST', '/api/auth/code', { email })
+    assert.equal(answer.status, 200)
+    assert.deepEqual(await answer.json(), { full: true })
+  }
+  assert.deepEqual(sent.map(({ email }) => email), [ANN])
+  await as(ANN)
+  assert.equal(await count('users'), MAX_USERS)
+
+  await ann.send('DELETE', '/api/account')
+  await as('carol@example.com') // The free place goes to the next person.
+  assert.equal(await count('users'), MAX_USERS)
+})
+
+test('simultaneous sign-ups cannot go over the limit', async () => {
+  const { send, sent } = await setup()
+  const emails = [1, 2, 3, 4].map((i) => `user${i}@example.com`)
+  for (const email of emails) await send('POST', '/api/auth/code', { email })
+  await leavePlaces(2)
+  const answers = await Promise.all(sent.map((code) => send('POST', '/api/auth/session', code)))
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 200, 403, 403])
+  assert.equal(await count('users'), MAX_USERS)
+  assert.equal(await count('sessions'), 2)
+  for (const answer of answers) assert.equal(answer.headers.getSetCookie().length, answer.status === 200 ? 1 : 0)
+})
+
+test('without passing the bot check no code is made, and the address is not counted', async () => {
+  const checked: unknown[] = []
+  const { send, sent } = await setup({ TURNSTILE_SITE_KEY: 'site-key' }, {
+    checkBot: async (_, token, hostname) => {
+      checked.push([token, hostname])
+      return token === 'good'
+    },
+  })
+  assert.deepEqual(await (await send('GET', '/api/auth/form')).json(), { siteKey: 'site-key', full: false })
+  const request = async (botToken?: string, ip = '203.0.113.1') =>
+    (await send('POST', '/api/auth/code', { email: ANN, botToken }, { 'cf-connecting-ip': ip })).status
+  for (let i = 0; i < 12; i++) assert.equal(await request(i ? 'bad' : undefined), 403)
+  assert.equal(sent.length, 0)
+  assert.equal(await count('sign_in_codes'), 0)
+  assert.equal(await request('good'), 200)
   assert.equal(sent.length, 1)
+  assert.deepEqual([checked[0], checked.at(-1)], [[undefined, 'time.example'], ['good', 'time.example']])
 })
 
 test('requests are limited per address and per network', async () => {
   const { send, sent } = await setup()
   const request = async (email: string, ip: string) =>
     (await send('POST', '/api/auth/code', { email }, { 'cf-connecting-ip': ip })).status
-  for (let i = 0; i < 10; i++) assert.equal(await request(ANN, `203.0.113.${i}`), 204)
+  for (let i = 0; i < 10; i++) assert.equal(await request(ANN, `203.0.113.${i}`), 200)
   assert.equal(await request(ANN, '203.0.113.99'), 429)
   assert.equal(sent.length, 10)
-  for (let i = 0; i < 20; i++) assert.equal(await request(`user${i}@example.com`, `2001:db8::${i}`), 204)
+  for (let i = 0; i < 20; i++) assert.equal(await request(`user${i}@example.com`, `2001:db8::${i}`), 200)
   assert.equal(await request(BOB, '2001:db8::ffff'), 429)
-  assert.equal(await request(BOB, '2001:db8:0:1::1'), 204)
+  assert.equal(await request(BOB, '2001:db8:0:1::1'), 200)
 
   const guess = async () =>
     (await send('POST', '/api/auth/session', { email: BOB, code: '000000' }, { 'cf-connecting-ip': '198.51.100.1' })).status
@@ -197,10 +243,12 @@ test('the database never holds a code, a session token or a counted address', as
 test('failures are logged without addresses, and without the secrets nobody can sign in', async () => {
   const log = mock.method(console, 'error', () => {})
   try {
-    const { send } = await setup({}, async () => {
-      throw new Error(`Mailtrap rejected the email: ${ANN} is blocked`)
+    const { send } = await setup({}, {
+      sendCode: async () => {
+        throw new Error(`Mailtrap rejected the email: ${ANN} is blocked`)
+      },
     })
-    assert.equal((await send('POST', '/api/auth/code', { email: ANN })).status, 204)
+    assert.equal((await send('POST', '/api/auth/code', { email: ANN })).status, 200)
     assert.deepEqual(log.mock.calls[0].arguments, ['Code not sent: Mailtrap rejected the email: [address] is blocked'])
 
     for (const secret of [undefined, 'short']) {

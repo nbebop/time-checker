@@ -3,7 +3,8 @@
   "name": "time-checker",
   "main": "server/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true },
+  // Without a log line for every request, because those would contain the IP addresses of visitors.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   "routes": [{ "pattern": "time.tickmypay.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,

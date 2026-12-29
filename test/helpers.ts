@@ -31,13 +31,17 @@ type Headers = Record<string, string | undefined>
 export type Send = (method: string, path: string, body?: unknown, headers?: Headers) => Promise<Response>
 
 /** An app with an empty database, and the emails it sent. */
-export async function setup(changes: Partial<Env> = {}, sendCode?: AppOptions['sendCode']) {
+export async function setup(changes: Partial<Env> = {}, options: Partial<AppOptions> = {}) {
   // In this order, because of the foreign keys.
   const tables = ['months', 'jobs', 'sessions', 'users', 'sign_in_codes', 'rate_limits']
   await db.batch(tables.map((table) => db.prepare(`DELETE FROM ${table}`)))
-  const env: Env = { DB: db, AUTH_SECRET: 'test-secret-'.repeat(4), DATA_KEY, ALLOWED_EMAILS: `${ANN}, ${BOB}`, ...changes }
+  const env: Env = { DB: db, AUTH_SECRET: 'test-secret-'.repeat(4), DATA_KEY, ...changes }
   const sent: { email: string; code: string }[] = []
-  const app = createApp({ sendCode: sendCode ?? (async (_, email, code) => void sent.push({ email, code })) })
+  const app = createApp({
+    sendCode: async (_, email, code) => void sent.push({ email, code }),
+    checkBot: async () => true,
+    ...options,
+  })
 
   const send: Send = async (method, path, body, headers = {}) => {
     const background: Promise<unknown>[] = []

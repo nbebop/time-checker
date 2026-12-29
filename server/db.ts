@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types'
+import type { ExportedJob, ExportedMonth } from '../shared/export.ts'
 import type { Entry, Job, JobInput, SavedMonth } from '../shared/money.ts'
 import { hashCode, jobContext, monthContext, type Vault } from './vault.ts'
 
@@ -50,6 +51,32 @@ export async function listJobs(db: D1Database, vault: Vault, userId: number, mon
   )
   // The database cannot sort by an encrypted name.
   return jobs.sort((a, b) => byName.compare(a.name, b.name) || a.id - b.id)
+}
+
+/** Everything the user saved, with the months of each job from old to new. */
+export async function exportJobs(db: D1Database, vault: Vault, userId: number): Promise<ExportedJob[]> {
+  const [jobs, months] = await db.batch([
+    db.prepare('SELECT id, data, archived FROM jobs WHERE user_id = ? ORDER BY id').bind(userId),
+    db
+      .prepare(
+        `SELECT m.job_id, m.month, m.data, m.checked_at FROM months m JOIN jobs j ON j.id = m.job_id
+         WHERE j.user_id = ? ORDER BY m.month`,
+      )
+      .bind(userId),
+  ])
+  const monthsOf = new Map<number, ExportedMonth[]>()
+  for (const row of months.results as EntryRow[]) {
+    const list = monthsOf.get(row.job_id) ?? []
+    list.push({ month: row.month, entry: await toEntry(vault, row), checkedAt: row.checked_at })
+    monthsOf.set(row.job_id, list)
+  }
+  return Promise.all(
+    (jobs.results as Pick<JobRow, 'id' | 'data' | 'archived'>[]).map(async ({ id, data, archived }) => ({
+      ...(await vault.decrypt<JobInput>(data, ...jobContext(userId))),
+      archived: archived === 1,
+      months: monthsOf.get(id) ?? [],
+    })),
+  )
 }
 
 function explainDuplicate(error: unknown, code: string): never {

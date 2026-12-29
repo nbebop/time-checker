@@ -1,4 +1,6 @@
+import type { ExportedJob } from '../shared/export.ts'
 import type { Entry, Job, JobInput, MonthInput, SavedMonth } from '../shared/money.ts'
+import type { SignInForm } from '../shared/sign-in.ts'
 
 export type Account = { email: string }
 
@@ -30,11 +32,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return response.status === 204 ? (undefined as T) : response.json()
 }
 
-export const requestCode = (email: string) => request<void>('POST', '/auth/code', { email })
+export const getSignInForm = () => request<SignInForm>('GET', '/auth/form')
+export const requestCode = (email: string, botToken: string | null) =>
+  request<{ full: boolean }>('POST', '/auth/code', { email, botToken })
 export const signIn = (email: string, code: string) => request<Account>('POST', '/auth/session', { email, code })
 export const signOut = () => request<void>('DELETE', '/auth/session')
 export const getAccount = () => request<Account>('GET', '/account')
 export const deleteAccount = () => request<void>('DELETE', '/account')
+export const exportJobs = () => request<ExportedJob[]>('GET', '/export')
 export const listJobs = (month: string) => request<Job[]>('GET', `/months/${month}`)
 export const createJob = (job: JobInput) => request<{ id: number }>('POST', '/jobs', job)
 export const updateJob = (id: number, job: JobInput) => request<void>('PUT', `/jobs/${id}`, job)
