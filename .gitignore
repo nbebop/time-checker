@@ -4,6 +4,7 @@ data/
 .wrangler/
 .dev.vars*
 import.sql
+data-key.txt
 .idea/
 .env*
 !.env.example

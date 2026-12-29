@@ -1,4 +1,4 @@
-// Turns the data file of the old local version into SQL for the online database:
+// Turns the data file of the old local version into SQL for the current database. Import it before signing in for the first time:
 // npm run data:export -- <copy of time-checker.db> <your email address>
 import { existsSync, writeFileSync } from 'node:fs'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
@@ -22,22 +22,30 @@ if (version !== LAST_LOCAL_VERSION) {
 }
 
 const literal = (value: SQLOutputValue) => (typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value))
-const values = (row: Record<string, SQLOutputValue>) => Object.values(row).map(literal).join(', ')
+const values = (...row: SQLOutputValue[]) => row.map(literal).join(', ')
 
-const JOB_COLUMNS = 'code, name, description, rate_cents, session_length, archived'
-const MONTH_COLUMNS = 'month, hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions, checked_at'
-const user = `(SELECT id FROM users WHERE email = ${literal(email)})`
+// The same format as migration 0002 leaves behind: the app encrypts it when this address first signs in.
+const user = `(SELECT id FROM users WHERE email_hash = ${literal(email)})`
 
-// Jobs get new numbers online, so months find their job by its ID text, which is unique for each user.
-const jobs = db.prepare(`SELECT ${JOB_COLUMNS} FROM jobs ORDER BY id`).all()
-const months = db
-  .prepare(`SELECT j.code AS job, ${MONTH_COLUMNS.replace(/\w+/g, 'm.$&')} FROM months m JOIN jobs j ON j.id = m.job_id ORDER BY m.job_id, m.month`)
-  .all()
+// Jobs get new numbers, so months find their job by its ID text, which is unique for each user.
+const jobs = db.prepare('SELECT * FROM jobs ORDER BY id').all()
+const months = db.prepare('SELECT j.code, m.* FROM months m JOIN jobs j ON j.id = m.job_id ORDER BY m.job_id, m.month').all()
 const lines = [
-  ...jobs.map((job) => `INSERT INTO jobs (user_id, ${JOB_COLUMNS}) VALUES (${user}, ${values(job)});`),
-  ...months.map(({ job, ...month }) => {
-    const jobId = `(SELECT id FROM jobs WHERE user_id = ${user} AND code = ${literal(job)})`
-    return `INSERT INTO months (job_id, ${MONTH_COLUMNS}) VALUES (${jobId}, ${values(month)});`
+  `INSERT INTO users (email_hash, email, created_at) VALUES (${values(email, email, Date.now())});`,
+  ...jobs.map(({ code, name, description, rate_cents, session_length, archived }) => {
+    const data = JSON.stringify({ code, name, description, rateCents: rate_cents, sessionLength: session_length })
+    return `INSERT INTO jobs (user_id, code_hash, data, archived) VALUES (${user}, ${values(code, data, archived)});`
+  }),
+  ...months.map(({ code, month, hours_hundredths, sessions_hundredths, session_length, rate_cents, deductions, checked_at }) => {
+    const data = JSON.stringify({
+      hours: hours_hundredths,
+      sessions: sessions_hundredths,
+      sessionLength: session_length,
+      rateCents: rate_cents,
+      deductions: JSON.parse(deductions as string),
+    })
+    const jobId = `(SELECT id FROM jobs WHERE user_id = ${user} AND code_hash = ${literal(code)})`
+    return `INSERT INTO months (job_id, month, data, checked_at) VALUES (${jobId}, ${values(month, data, checked_at)});`
   }),
 ]
 writeFileSync(OUTPUT, lines.join('\n') + '\n')

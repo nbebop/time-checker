@@ -1,6 +1,8 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { encryptOldData, isOldEmail } from './encrypt-old-data.ts'
+import { emailContext, hashEmail, type Vault } from './vault.ts'
 
 /*
  * Sign-in with a code sent by email. There are no passwords.
@@ -16,7 +18,8 @@ const COOKIE = 'session'
 // Strict: other websites can never make the browser send it. The __Host- prefix keeps other subdomains from setting it.
 const COOKIE_OPTIONS = { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', prefix: 'host' } as const
 
-export type User = { id: number; email: string }
+/** The email address is encrypted. Read it with userEmail. */
+export type User = { id: number; email_hash: string; email: string }
 
 const encoder = new TextEncoder()
 
@@ -115,26 +118,42 @@ export async function useCode(db: D1Database, secret: string, email: string, cod
 }
 
 /** Signs the browser in, and creates the account the first time. */
-export async function startSession(c: Context, db: D1Database, secret: string, email: string): Promise<void> {
+export async function startSession(c: Context, db: D1Database, vault: Vault, secret: string, email: string): Promise<void> {
+  // An account from before encryption still has the address itself in this column, and must not get a second account.
+  if (await db.prepare('SELECT 1 FROM users WHERE email_hash = ?').bind(email).first()) await encryptOldData(db, vault)
+  const emailHash = await hashEmail(vault, email)
   const token = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const now = Date.now()
   await db.batch([
-    db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT (email) DO NOTHING').bind(email, now),
     db
-      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE email = ?')
-      .bind(await hash(secret, 'session', token), now + SESSION_DAYS * DAY, email),
+      .prepare('INSERT INTO users (email_hash, email, created_at) VALUES (?, ?, ?) ON CONFLICT (email_hash) DO NOTHING')
+      .bind(emailHash, await vault.encrypt(email, ...emailContext(emailHash)), now),
+    db
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE email_hash = ?')
+      .bind(await hash(secret, 'session', token), now + SESSION_DAYS * DAY, emailHash),
   ])
   setCookie(c, COOKIE, token, { ...COOKIE_OPTIONS, maxAge: (SESSION_DAYS * DAY) / 1000 })
 }
 
-export async function sessionUser(c: Context, db: D1Database, secret: string): Promise<User | null> {
+export async function sessionUser(c: Context, db: D1Database, vault: Vault, secret: string): Promise<User | null> {
   const token = getCookie(c, COOKIE, 'host')
   if (!token) return null
-  return db
-    .prepare('SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
-    .bind(await hash(secret, 'session', token), Date.now())
-    .first<User>()
+  const tokenHash = await hash(secret, 'session', token)
+  const find = () =>
+    db
+      .prepare(
+        `SELECT u.id, u.email_hash, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+      .bind(tokenHash, Date.now())
+      .first<User>()
+  const user = await find()
+  if (!user || !isOldEmail(user.email)) return user
+  await encryptOldData(db, vault)
+  return find()
 }
+
+export const userEmail = (vault: Vault, user: User) => vault.decrypt<string>(user.email, ...emailContext(user.email_hash))
 
 export async function endSession(c: Context, db: D1Database, secret: string): Promise<void> {
   const token = getCookie(c, COOKIE, 'host')

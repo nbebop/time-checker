@@ -15,11 +15,14 @@ import {
 } from '../shared/money.ts'
 import * as auth from './auth.ts'
 import * as store from './db.ts'
+import { openVault, type Vault } from './vault.ts'
 
 export type Env = {
   DB: D1Database
   /** At least 32 random characters. Changing it signs everyone out. */
   AUTH_SECRET?: string
+  /** Encrypts the database: 32 random bytes in base64. If it changes or gets lost, all saved data is unreadable. */
+  DATA_KEY?: string
   /** The addresses that can sign in, separated by commas. */
   ALLOWED_EMAILS?: string
   MAILTRAP_API_TOKEN?: string
@@ -136,7 +139,7 @@ function withoutAddresses(error: unknown): string {
 }
 
 export function createApp({ sendCode }: AppOptions) {
-  const app = new Hono<{ Bindings: Env; Variables: { user: auth.User } }>()
+  const app = new Hono<{ Bindings: Env; Variables: { user: auth.User; vault: Vault } }>()
 
   // Cloudflare serves the interface without running this code, so web/public/_headers has the same headers.
   app.use(
@@ -215,7 +218,7 @@ export function createApp({ sendCode }: AppOptions) {
     if (!(await auth.useCode(db, secret, email, code)) || !isInvited(c.env, email)) {
       throw new InputError('This code is wrong or has expired. Check it, or ask for a new one.')
     }
-    await auth.startSession(c, db, secret, email)
+    await auth.startSession(c, db, await openVault(c.env.DATA_KEY), secret, email)
     return c.json({ email })
   })
 
@@ -226,27 +229,29 @@ export function createApp({ sendCode }: AppOptions) {
 
   // Every route below needs a signed-in user, and only ever uses the ID from the session.
   app.use('/api/*', async (c, next) => {
-    const user = await auth.sessionUser(c, c.env.DB, secretOf(c))
+    const vault = await openVault(c.env.DATA_KEY)
+    const user = await auth.sessionUser(c, c.env.DB, vault, secretOf(c))
     if (!user) return c.json({ error: 'Sign in to continue.' }, 401)
     c.set('user', user)
+    c.set('vault', vault)
     await next()
   })
 
-  app.get('/api/account', (c) => c.json({ email: c.get('user').email }))
+  app.get('/api/account', async (c) => c.json({ email: await auth.userEmail(c.get('vault'), c.get('user')) }))
 
   app.delete('/api/account', async (c) => {
     await auth.deleteUser(c, c.env.DB, c.get('user').id)
     return c.body(null, 204)
   })
 
-  app.get('/api/months/:month', async (c) => c.json(await store.listJobs(c.env.DB, c.get('user').id, monthParam(c))))
+  app.get('/api/months/:month', async (c) => c.json(await store.listJobs(c.env.DB, c.get('vault'), c.get('user').id, monthParam(c))))
 
   app.post('/api/jobs', async (c) => {
-    return c.json({ id: await store.createJob(c.env.DB, c.get('user').id, jobInput(await readBody(c))) }, 201)
+    return c.json({ id: await store.createJob(c.env.DB, c.get('vault'), c.get('user').id, jobInput(await readBody(c))) }, 201)
   })
 
   app.put('/api/jobs/:id', async (c) => {
-    await store.updateJob(c.env.DB, c.get('user').id, idParam(c), jobInput(await readBody(c)))
+    await store.updateJob(c.env.DB, c.get('vault'), c.get('user').id, idParam(c), jobInput(await readBody(c)))
     return c.body(null, 204)
   })
 
@@ -263,21 +268,21 @@ export function createApp({ sendCode }: AppOptions) {
 
   app.put('/api/jobs/:id/months/:month', async (c) => {
     const body = await readBody(c)
-    return c.json(await store.saveMonth(c.env.DB, c.get('user').id, idParam(c), monthParam(c), monthInput(body)))
+    return c.json(await store.saveMonth(c.env.DB, c.get('vault'), c.get('user').id, idParam(c), monthParam(c), monthInput(body)))
   })
 
   app.put('/api/jobs/:id/months/:month/check', async (c) => {
     const checked = boolean((await readBody(c)).checked, 'Checked')
-    return c.json(await store.setChecked(c.env.DB, c.get('user').id, idParam(c), monthParam(c), checked))
+    return c.json(await store.setChecked(c.env.DB, c.get('vault'), c.get('user').id, idParam(c), monthParam(c), checked))
   })
 
   app.get('/api/jobs/:id/months/:month/previous', async (c) => {
-    return c.json(await store.listPreviousMonths(c.env.DB, c.get('user').id, idParam(c), monthParam(c)))
+    return c.json(await store.listPreviousMonths(c.env.DB, c.get('vault'), c.get('user').id, idParam(c), monthParam(c)))
   })
 
   app.put('/api/jobs/:id/months/:month/previous/deductions', async (c) => {
     const body = await readBody(c)
-    await store.copyDeductions(c.env.DB, c.get('user').id, idParam(c), monthParam(c), monthList(body.months))
+    await store.copyDeductions(c.env.DB, c.get('vault'), c.get('user').id, idParam(c), monthParam(c), monthList(body.months))
     return c.body(null, 204)
   })
 
